@@ -1,0 +1,2783 @@
+<!DOCTYPE html>
+<html lang="id" class="light"><head><base href="https://619106862-atari-embeds.googleusercontent.com/embeds/d9ee473f756ca21cfc44f2d76befc07d/inner-frame-minified.html?jsh=m%3B%2F_%2Fscs%2Fabc-static%2F_%2Fjs%2Fk%3Dgapi.lb.en.smUXTMp7CeY.O%2Fd%3D1%2Frs%3DAHpOoo_-UMASGI-dbLvJPxfO6N46l3l46A%2Fm%3D__features__" target="_blank">
+      <script>
+        (function() {
+          if (window.__atariInitRender) {
+            window.__atariInitRender(false);
+            return;
+          }
+          var isLiquid = false;
+          var guardsInstalled = false;
+          var LOCAL_DOWNLOAD_URL_RE = /^(?:blob|data):/i;
+          var PROTOCOL_RELATIVE_RE = /^[\/\\]{2}/;
+          var FORBIDDEN_TAG_RE = /^(?:iframe|frame|object|embed)$/i;
+          var XLINK_NS = 'http://www.w3.org/1999/xlink';
+          var origPreventDefault = Event.prototype.preventDefault;
+          var origStopPropagation = Event.prototype.stopPropagation;
+          var origStopImmediatePropagation =
+              Event.prototype.stopImmediatePropagation;
+          var origAddEventListener = EventTarget.prototype.addEventListener;
+          var origRemoveEventListener =
+              EventTarget.prototype.removeEventListener;
+          var origWindowStop = window.stop ? window.stop.bind(window) : null;
+          var origElementRemove = Element.prototype.remove;
+          var origGetAttribute = Element.prototype.getAttribute;
+          var origGetAttributeNS = Element.prototype.getAttributeNS;
+          var origHasAttribute = Element.prototype.hasAttribute;
+          var origHasAttributeNS = Element.prototype.hasAttributeNS;
+          var origSetAttribute = Element.prototype.setAttribute;
+          var origSetAttributeNS = Element.prototype.setAttributeNS;
+          var origSetAttributeNode = Element.prototype.setAttributeNode;
+          var origSetAttributeNodeNS = Element.prototype.setAttributeNodeNS;
+          var origRemoveAttribute = Element.prototype.removeAttribute;
+          var origRemoveAttributeNS = Element.prototype.removeAttributeNS;
+          var origComposedPath = Event.prototype.composedPath;
+          var origCreateElement = Document.prototype.createElement;
+          var origCreateElementNS = Document.prototype.createElementNS;
+          var validatingEvents =
+              typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+          var activeDeferredListeners = null;
+          var inProgrammaticClick = 0;
+
+          function isLinkElement(el) {
+            var tag = el && el.tagName && el.tagName.toLowerCase();
+            return tag === 'a' || tag === 'area';
+          }
+
+          function hasLinkHref(link) {
+            return origHasAttribute.call(link, 'href') ||
+                origHasAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns the href of an HTML or SVG link, which may only have the
+          // legacy xlink:href attribute.
+          function getLinkHref(link) {
+            return origGetAttribute.call(link, 'href') ||
+                origGetAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          function removeLinkHref(link) {
+            origRemoveAttribute.call(link, 'href');
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns whether the link downloads a file that the app created,
+          // which doesn't send data to other sites.
+          function isLocalDownloadLink(link, href) {
+            return origHasAttribute.call(link, 'download') &&
+                LOCAL_DOWNLOAD_URL_RE.test(href);
+          }
+
+          function isRefreshValue(val) {
+            return String(val || '').trim().toLowerCase() === 'refresh';
+          }
+
+          function purgeMetaRefresh(root) {
+            if (!root || !root.querySelectorAll) return;
+            var metas = root.querySelectorAll('meta[http-equiv]');
+            for (var i = 0; i < metas.length; i++) {
+              if (isRefreshValue(
+                  origGetAttribute.call(metas[i], 'http-equiv'))) {
+                origElementRemove.call(metas[i]);
+              }
+            }
+            var frames = root.querySelectorAll('iframe, frame, object, embed');
+            for (var j = 0; j < frames.length; j++) {
+              origElementRemove.call(frames[j]);
+            }
+          }
+
+          function getParentOrHost(node) {
+            if (!node) return null;
+            if (node.parentElement) return node.parentElement;
+            var parent = node.parentNode;
+            return parent && parent.host ? parent.host : null;
+          }
+
+          function findLinkFromNode(startNode, requireHref) {
+            var el = startNode;
+            while (el && el !== document) {
+              if (isLinkElement(el) && (!requireHref || hasLinkHref(el))) {
+                return el;
+              }
+              el = getParentOrHost(el);
+            }
+            return null;
+          }
+
+          function findLinkFromEvent(e) {
+            if (origComposedPath) {
+              try {
+                var path = origComposedPath.call(e);
+                for (var i = 0; i < path.length; i++) {
+                  var node = path[i];
+                  if (isLinkElement(node) && hasLinkHref(node)) {
+                    return node;
+                  }
+                }
+              } catch (err) {}
+            }
+            return findLinkFromNode(e.target, true);
+          }
+
+          // Keeps the app from opening popups, navigating its frame, and
+          // adding meta refresh tags. document.open() keeps the window, its
+          // prototypes, and the document, so these are installed once per
+          // frame rather than on every render.
+          function installNavigationGuards() {
+            try {
+              Object.defineProperty(window, 'open', {
+                value: function() {
+                  return null;
+                },
+                writable: false,
+                configurable: false
+              });
+            } catch (err) {
+              window.open = function() {
+                return null;
+              };
+            }
+            if (window.navigation && window.navigation.addEventListener) {
+              origAddEventListener.call(
+                  window.navigation, 'navigate', function(e) {
+                    if (!e.cancelable || e.destination.sameDocument) return;
+                    if (e.downloadRequest !== null &&
+                        LOCAL_DOWNLOAD_URL_RE.test(e.destination.url)) {
+                      return;
+                    }
+                    origPreventDefault.call(e);
+                  }, true);
+            }
+            var iframeWinDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentWindow');
+            if (iframeWinDesc && iframeWinDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentWindow', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            var iframeDocDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentDocument');
+            if (iframeDocDesc && iframeDocDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentDocument', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            Document.prototype.createElement = function(tagName, options) {
+              if (FORBIDDEN_TAG_RE.test(String(tagName || ''))) {
+                return origCreateElement.call(this, 'div', options);
+              }
+              return origCreateElement.apply(this, arguments);
+            };
+            if (origCreateElementNS) {
+              Document.prototype.createElementNS = function(ns, qName, opts) {
+                var local = String(qName || '').split(':').pop();
+                if (FORBIDDEN_TAG_RE.test(local)) {
+                  return origCreateElement.call(this, 'div');
+                }
+                return origCreateElementNS.apply(this, arguments);
+              };
+            }
+            var origClick = HTMLElement.prototype.click;
+            HTMLElement.prototype.click = function() {
+              var link = findLinkFromNode(this, true);
+              if (link) {
+                var clickHref = (getLinkHref(link) || '').trim();
+                if (!clickHref.startsWith('#') &&
+                    !isLocalDownloadLink(link, clickHref)) {
+                  return;
+                }
+              }
+              inProgrammaticClick++;
+              try {
+                return origClick.apply(this, arguments);
+              } finally {
+                inProgrammaticClick--;
+              }
+            };
+            function isMetaRefreshAttr(el, name, value) {
+              return el && el.tagName &&
+                  el.tagName.toLowerCase() === 'meta' &&
+                  String(name || '').trim().toLowerCase() === 'http-equiv' &&
+                  isRefreshValue(value);
+            }
+            function validateIfActiveLink(el) {
+              if (!activeDeferredListeners || !isLinkElement(el) ||
+                  !hasLinkHref(el)) {
+                return;
+              }
+              var curHref = (getLinkHref(el) || '').trim();
+              if (!curHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    activeDeferredListeners.event, el, curHref,
+                    activeDeferredListeners.programmatic);
+              }
+            }
+            Element.prototype.setAttribute = function(name, value) {
+              if (isMetaRefreshAttr(this, name, value)) {
+                origElementRemove.call(this);
+                return;
+              }
+              var res = origSetAttribute.apply(this, arguments);
+              if (String(name || '').toLowerCase() === 'href') {
+                validateIfActiveLink(this);
+              }
+              return res;
+            };
+            if (origSetAttributeNS) {
+              Element.prototype.setAttributeNS = function(ns, name, value) {
+                var local = String(name || '');
+                if (local.includes(':')) local = local.split(':').pop();
+                if (isMetaRefreshAttr(this, local, value)) {
+                  origElementRemove.call(this);
+                  return;
+                }
+                var res = origSetAttributeNS.apply(this, arguments);
+                if (local.toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNode) {
+              Element.prototype.setAttributeNode = function(attr) {
+                if (attr && isMetaRefreshAttr(this, attr.name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNode.apply(this, arguments);
+                if (attr && String(attr.name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNodeNS) {
+              Element.prototype.setAttributeNodeNS = function(attr) {
+                var name = attr && (attr.localName || attr.name);
+                if (attr && isMetaRefreshAttr(this, name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNodeNS.apply(this, arguments);
+                if (String(name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            function wrapHrefSetter(ctor) {
+              if (!ctor || !ctor.prototype) return;
+              var hrefDesc = Object.getOwnPropertyDescriptor(
+                  ctor.prototype, 'href');
+              if (hrefDesc && hrefDesc.set) {
+                Object.defineProperty(ctor.prototype, 'href', {
+                  get: hrefDesc.get,
+                  set: function(value) {
+                    hrefDesc.set.call(this, value);
+                    validateIfActiveLink(this);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            if (typeof HTMLAnchorElement !== 'undefined') {
+              wrapHrefSetter(HTMLAnchorElement);
+            }
+            if (typeof HTMLAreaElement !== 'undefined') {
+              wrapHrefSetter(HTMLAreaElement);
+            }
+            if (typeof HTMLMetaElement !== 'undefined') {
+              var desc = Object.getOwnPropertyDescriptor(
+                  HTMLMetaElement.prototype, 'httpEquiv');
+              if (desc && desc.set) {
+                Object.defineProperty(HTMLMetaElement.prototype, 'httpEquiv', {
+                  get: desc.get,
+                  set: function(value) {
+                    if (isRefreshValue(value)) {
+                      origElementRemove.call(this);
+                      return;
+                    }
+                    desc.set.call(this, value);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            Event.prototype.stopPropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopPropagation.apply(this, arguments);
+            };
+            Event.prototype.stopImmediatePropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopImmediatePropagation.apply(this, arguments);
+            };
+            var cancelBubbleDesc = Object.getOwnPropertyDescriptor(
+                Event.prototype, 'cancelBubble');
+            if (cancelBubbleDesc && cancelBubbleDesc.set) {
+              Object.defineProperty(Event.prototype, 'cancelBubble', {
+                get: cancelBubbleDesc.get,
+                set: function(val) {
+                  if (val && validatingEvents && validatingEvents.has(this)) {
+                    return;
+                  }
+                  cancelBubbleDesc.set.call(this, val);
+                },
+                configurable: true,
+                enumerable: true
+              });
+            }
+            function wrapAddEventListener(origFn) {
+              return function(type, listener, options) {
+                var res = origFn.apply(this, arguments);
+                if (activeDeferredListeners &&
+                    type === activeDeferredListeners.type) {
+                  origRemoveEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                  origAddEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                }
+                return res;
+              };
+            }
+            var origWinAdd = window.addEventListener || origAddEventListener;
+            EventTarget.prototype.addEventListener =
+                wrapAddEventListener(origAddEventListener);
+            if (typeof Window !== 'undefined' && Window.prototype) {
+              try {
+                Window.prototype.addEventListener =
+                    wrapAddEventListener(origWinAdd);
+              } catch (err) {}
+            }
+            try {
+              window.addEventListener = wrapAddEventListener(origWinAdd);
+            } catch (err) {}
+            function observeMutations(target) {
+              if (!target || typeof MutationObserver === 'undefined') return;
+              new MutationObserver(function(mutations) {
+                if (activeDeferredListeners) {
+                  for (var i = 0; i < mutations.length; i++) {
+                    var m = mutations[i];
+                    if (m.type === 'attributes' &&
+                        isLinkElement(m.target) &&
+                        hasLinkHref(m.target)) {
+                      var mHref = (getLinkHref(m.target) || '').trim();
+                      if (!mHref.startsWith('#')) {
+                        handleLiquidExternalLink(
+                            activeDeferredListeners.event, m.target, mHref,
+                            activeDeferredListeners.programmatic);
+                      }
+                    }
+                  }
+                }
+                purgeMetaRefresh(target);
+              }).observe(target, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['http-equiv', 'href']
+              });
+            }
+            observeMutations(document);
+            if (Element.prototype.attachShadow) {
+              var origAttachShadow = Element.prototype.attachShadow;
+              Element.prototype.attachShadow = function() {
+                var sr = origAttachShadow.apply(this, arguments);
+                observeMutations(sr);
+                return sr;
+              };
+            }
+          }
+
+          // Returns the URL of an absolute or protocol-relative href, or null.
+          function parseAbsoluteUrl(href) {
+            var candidate =
+                PROTOCOL_RELATIVE_RE.test(href) ? 'https:' + href : href;
+            try {
+              return new URL(candidate);
+            } catch (err) {
+              return null;
+            }
+          }
+
+          // Opens the link in a new tab through the Google redirector, which
+          // warns users before they leave for another site.
+          function routeThroughRedirector(link, url) {
+            var redirectUrl = url.href;
+            if (url.origin !== 'https://www.google.com' ||
+                url.pathname !== '/url' ||
+                !url.searchParams.has('q')) {
+              redirectUrl = 'https://www.google.com/url?q=' +
+                  encodeURIComponent(url.href);
+            }
+            origSetAttribute.call(link, 'href', redirectUrl);
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+            origSetAttribute.call(link, 'target', '_blank');
+            origSetAttribute.call(link, 'rel', 'noopener noreferrer');
+          }
+
+          // Lets Liquid App links open web pages only through the redirector,
+          // and blocks links with other protocols, such as javascript:.
+          // Context menu events rewrite or remove the link attribute so that
+          // "Open link in new tab" also goes through the redirector or is
+          // disabled.
+          function handleLiquidExternalLink(e, link, href, programmatic) {
+            if (isLocalDownloadLink(link, href)) return;
+            if (programmatic || inProgrammaticClick > 0) {
+              removeLinkHref(link);
+              origPreventDefault.call(e);
+              origStopPropagation.call(e);
+              return;
+            }
+            var url = parseAbsoluteUrl(href);
+            var protocol = url ? url.protocol : '';
+            if (protocol === 'http:' || protocol === 'https:') {
+              routeThroughRedirector(link, url);
+            } else if (protocol !== 'mailto:' && protocol !== 'tel:') {
+              if (e.type === 'contextmenu') {
+                removeLinkHref(link);
+              } else {
+                origPreventDefault.call(e);
+                origStopPropagation.call(e);
+              }
+            }
+          }
+
+          function validateLiquidLinkAfterBubble(e, anchor, programmatic) {
+            if (validatingEvents) {
+              validatingEvents.add(e);
+            }
+            var state = {
+              type: e.type,
+              fn: onBubble,
+              event: e,
+              programmatic: programmatic
+            };
+            activeDeferredListeners = state;
+            function checkTarget(ev) {
+              var targetLink = anchor || findLinkFromEvent(ev);
+              if (!targetLink || !hasLinkHref(targetLink)) return;
+              var latestHref = (getLinkHref(targetLink) || '').trim();
+              if (!latestHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    ev, targetLink, latestHref, programmatic);
+              }
+            }
+            Promise.resolve().then(function() {
+              checkTarget(e);
+              if (activeDeferredListeners === state) {
+                activeDeferredListeners = null;
+              }
+            });
+            function onBubble(ev) {
+              origRemoveEventListener.call(window, ev.type, onBubble, false);
+              checkTarget(ev);
+            }
+            origAddEventListener.call(window, e.type, onBubble, false);
+          }
+
+          function handleLinkClick(e) {
+            var programmatic = inProgrammaticClick > 0;
+            // Find the nearest ancestor link (handles nested icons, spans,
+            // svgs, and shadow DOM).
+            var anchor = findLinkFromEvent(e);
+            if (!anchor) {
+              if (isLiquid) {
+                validateLiquidLinkAfterBubble(e, null, programmatic);
+              }
+              return;
+            }
+
+            if (isLiquid) {
+              validateLiquidLinkAfterBubble(e, anchor, programmatic);
+            }
+            var href = (getLinkHref(anchor) || '').trim();
+            if (!href.startsWith('#')) {
+              if (isLiquid) {
+                handleLiquidExternalLink(e, anchor, href, programmatic);
+              }
+              return;
+            }
+            if (e.type === 'contextmenu') return;
+
+            // Prevent default <base target="_blank"> navigation to a new blank tab.
+            origPreventDefault.call(e);
+            if (!isLiquid) {
+              origStopPropagation.call(e);
+            }
+
+            // Handle empty anchor or top anchor.
+            if (href === '#' || href === '#top') {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              return;
+            }
+
+            // Resolve target element by id, falling back to legacy name attribute.
+            var targetId = href.slice(1);
+            try {
+              targetId = decodeURIComponent(targetId);
+            } catch (err) {}
+
+            var targetEl = document.getElementById(targetId);
+            if (!targetEl) {
+              try {
+                var escaped = window.CSS && CSS.escape ? CSS.escape(targetId) : targetId.replace(/["\\]/g, '\\$&');
+                targetEl = document.querySelector('[name="' + escaped + '"]');
+              } catch (err) {}
+            }
+
+            // Smoothly scroll to the target within the embed and update URL hash history.
+            if (targetEl) {
+              targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              if (window.history && window.history.pushState) {
+                window.history.pushState(null, '', href);
+              }
+            }
+          }
+
+          function initRender(nextIsLiquid) {
+            isLiquid = isLiquid || !!nextIsLiquid;
+            if (isLiquid) {
+              if (!guardsInstalled) {
+                guardsInstalled = true;
+                installNavigationGuards();
+              } else {
+                try {
+                  window.addEventListener =
+                      EventTarget.prototype.addEventListener;
+                } catch (err) {}
+              }
+              // document.open() removes the window's listeners, so this is
+              // added on every render.
+              origAddEventListener.call(window, 'beforeunload', function(e) {
+                origPreventDefault.call(e);
+                if (origWindowStop) {
+                  origWindowStop();
+                }
+              }, true);
+              purgeMetaRefresh(document);
+            }
+            // Listen during capturing phase to preempt <base target="_blank">.
+            origAddEventListener.call(
+                document, 'click', handleLinkClick, true);
+            if (isLiquid) {
+              origAddEventListener.call(
+                  document, 'auxclick', handleLinkClick, true);
+              origAddEventListener.call(
+                  document, 'contextmenu', handleLinkClick, true);
+            }
+          }
+
+          try {
+            Object.defineProperty(window, '__atariInitRender', {
+              value: initRender,
+              writable: false,
+              configurable: false
+            });
+          } catch (err) {
+            window.__atariInitRender = initRender;
+          }
+          initRender(false);
+        })();
+      </script>
+    
+
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kalender Indonesia 2027 — Libur Nasional, Cuti Bersama &amp; Hijriah</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            arabic: ['"Amiri"', 'serif'],
+          },
+          colors: {
+            brand: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Custom scrollbar & subtle glassmorphism helpers */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.6);
+    }
+    .glass-card {
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+    .calendar-cell {
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, background-color 0.18s ease;
+    }
+    .calendar-cell:hover {
+      transform: translateY(-2px);
+    }
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-up {
+      animation: fadeSlideUp 0.28s ease-out forwards;
+    }
+  </style>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:"Plus Jakarta Sans", sans-serif;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.pointer-events-none{pointer-events:none}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}.inset-0{inset:0px}.-bottom-1\.5{bottom:-0.375rem}.-bottom-24{bottom:-6rem}.-left-24{left:-6rem}.-right-1\.5{right:-0.375rem}.-right-24{right:-6rem}.-top-24{top:-6rem}.bottom-5{bottom:1.25rem}.left-1\/3{left:33.333333%}.left-3\.5{left:0.875rem}.right-2\.5{right:0.625rem}.right-5{right:1.25rem}.top-1\/2{top:50%}.top-1\/3{top:33.333333%}.-z-10{z-index:-10}.z-10{z-index:10}.z-50{z-index:50}.mx-auto{margin-left:auto;margin-right:auto}.mb-1{margin-bottom:0.25rem}.mb-1\.5{margin-bottom:0.375rem}.mb-2{margin-bottom:0.5rem}.mb-3{margin-bottom:0.75rem}.mb-3\.5{margin-bottom:0.875rem}.mb-5{margin-bottom:1.25rem}.mb-6{margin-bottom:1.5rem}.mr-1{margin-right:0.25rem}.mt-0\.5{margin-top:0.125rem}.mt-1\.5{margin-top:0.375rem}.mt-2{margin-top:0.5rem}.mt-4{margin-top:1rem}.mt-5{margin-top:1.25rem}.mt-6{margin-top:1.5rem}.mt-8{margin-top:2rem}.mb-0\.5{margin-bottom:0.125rem}.mt-1{margin-top:0.25rem}.line-clamp-2{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}.block{display:block}.inline-block{display:inline-block}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.hidden{display:none}.h-12{height:3rem}.h-2{height:0.5rem}.h-2\.5{height:0.625rem}.h-20{height:5rem}.h-3\.5{height:0.875rem}.h-4{height:1rem}.h-5{height:1.25rem}.h-6{height:1.5rem}.h-9{height:2.25rem}.h-96{height:24rem}.h-full{height:100%}.h-1\.5{height:0.375rem}.h-8{height:2rem}.max-h-56{max-height:14rem}.max-h-\[340px\]{max-height:340px}.max-h-\[65vh\]{max-height:65vh}.min-h-screen{min-height:100vh}.min-h-\[74px\]{min-height:74px}.min-h-\[76px\]{min-height:76px}.w-16{width:4rem}.w-2{width:0.5rem}.w-2\.5{width:0.625rem}.w-20{width:5rem}.w-3\.5{width:0.875rem}.w-4{width:1rem}.w-5{width:1.25rem}.w-6{width:1.5rem}.w-9{width:2.25rem}.w-96{width:24rem}.w-full{width:100%}.w-1\.5{width:0.375rem}.w-8{width:2rem}.min-w-\[200px\]{min-width:200px}.min-w-0{min-width:0px}.max-w-7xl{max-width:80rem}.max-w-xl{max-width:36rem}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.-translate-y-1\/2{--tw-translate-y:-50%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.translate-y-20{--tw-translate-y:5rem;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.transform{transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.cursor-pointer{cursor:pointer}.resize-none{resize:none}.list-inside{list-style-position:inside}.list-decimal{list-style-type:decimal}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.grid-cols-7{grid-template-columns:repeat(7, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-start{align-items:flex-start}.items-end{align-items:flex-end}.items-center{align-items:center}.items-baseline{align-items:baseline}.justify-end{justify-content:flex-end}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1{gap:0.25rem}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.gap-3\.5{gap:0.875rem}.gap-4{gap:1rem}.gap-6{gap:1.5rem}.space-y-1 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.25rem * var(--tw-space-y-reverse))}.space-y-2\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.625rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.625rem * var(--tw-space-y-reverse))}.space-y-4 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem * var(--tw-space-y-reverse))}.space-y-6 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1.5rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1.5rem * var(--tw-space-y-reverse))}.self-start{align-self:flex-start}.overflow-hidden{overflow:hidden}.overflow-x-auto{overflow-x:auto}.overflow-y-auto{overflow-y:auto}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rounded-2xl{border-radius:1rem}.rounded-3xl{border-radius:1.5rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-md{border-radius:0.375rem}.rounded-xl{border-radius:0.75rem}.border{border-width:1px}.border-b{border-bottom-width:1px}.border-t{border-top-width:1px}.border-amber-200{--tw-border-opacity:1;border-color:rgb(253 230 138 / var(--tw-border-opacity, 1))}.border-amber-300\/60{border-color:rgb(252 211 77 / 0.6)}.border-amber-400\/30{border-color:rgb(251 191 36 / 0.3)}.border-emerald-200{--tw-border-opacity:1;border-color:rgb(167 243 208 / var(--tw-border-opacity, 1))}.border-emerald-200\/80{border-color:rgb(167 243 208 / 0.8)}.border-indigo-200{--tw-border-opacity:1;border-color:rgb(199 210 254 / var(--tw-border-opacity, 1))}.border-rose-200{--tw-border-opacity:1;border-color:rgb(254 205 211 / var(--tw-border-opacity, 1))}.border-slate-200{--tw-border-opacity:1;border-color:rgb(226 232 240 / var(--tw-border-opacity, 1))}.border-slate-200\/70{border-color:rgb(226 232 240 / 0.7)}.border-slate-200\/80{border-color:rgb(226 232 240 / 0.8)}.border-slate-700\/60{border-color:rgb(51 65 85 / 0.6)}.border-slate-700\/80{border-color:rgb(51 65 85 / 0.8)}.border-white\/60{border-color:rgb(255 255 255 / 0.6)}.border-rose-200\/70{border-color:rgb(254 205 211 / 0.7)}.border-transparent{border-color:transparent}.bg-amber-100{--tw-bg-opacity:1;background-color:rgb(254 243 199 / var(--tw-bg-opacity, 1))}.bg-amber-300\/20{background-color:rgb(252 211 77 / 0.2)}.bg-amber-400\/20{background-color:rgb(251 191 36 / 0.2)}.bg-amber-50{--tw-bg-opacity:1;background-color:rgb(255 251 235 / var(--tw-bg-opacity, 1))}.bg-amber-500{--tw-bg-opacity:1;background-color:rgb(245 158 11 / var(--tw-bg-opacity, 1))}.bg-emerald-100{--tw-bg-opacity:1;background-color:rgb(209 250 229 / var(--tw-bg-opacity, 1))}.bg-emerald-400\/20{background-color:rgb(52 211 153 / 0.2)}.bg-emerald-50{--tw-bg-opacity:1;background-color:rgb(236 253 245 / var(--tw-bg-opacity, 1))}.bg-emerald-50\/80{background-color:rgb(236 253 245 / 0.8)}.bg-emerald-500{--tw-bg-opacity:1;background-color:rgb(16 185 129 / var(--tw-bg-opacity, 1))}.bg-emerald-600{--tw-bg-opacity:1;background-color:rgb(5 150 105 / var(--tw-bg-opacity, 1))}.bg-indigo-50{--tw-bg-opacity:1;background-color:rgb(238 242 255 / var(--tw-bg-opacity, 1))}.bg-indigo-500{--tw-bg-opacity:1;background-color:rgb(99 102 241 / var(--tw-bg-opacity, 1))}.bg-rose-100{--tw-bg-opacity:1;background-color:rgb(255 228 230 / var(--tw-bg-opacity, 1))}.bg-rose-300\/15{background-color:rgb(253 164 175 / 0.15)}.bg-rose-50{--tw-bg-opacity:1;background-color:rgb(255 241 242 / var(--tw-bg-opacity, 1))}.bg-rose-500{--tw-bg-opacity:1;background-color:rgb(244 63 94 / var(--tw-bg-opacity, 1))}.bg-slate-100{--tw-bg-opacity:1;background-color:rgb(241 245 249 / var(--tw-bg-opacity, 1))}.bg-slate-100\/80{background-color:rgb(241 245 249 / 0.8)}.bg-slate-100\/90{background-color:rgb(241 245 249 / 0.9)}.bg-slate-800{--tw-bg-opacity:1;background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1))}.bg-slate-900{--tw-bg-opacity:1;background-color:rgb(15 23 42 / var(--tw-bg-opacity, 1))}.bg-slate-950{--tw-bg-opacity:1;background-color:rgb(2 6 23 / var(--tw-bg-opacity, 1))}.bg-slate-950\/60{background-color:rgb(2 6 23 / 0.6)}.bg-white{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.bg-white\/80{background-color:rgb(255 255 255 / 0.8)}.bg-white\/85{background-color:rgb(255 255 255 / 0.85)}.bg-white\/90{background-color:rgb(255 255 255 / 0.9)}.bg-rose-50\/70{background-color:rgb(255 241 242 / 0.7)}.bg-rose-50\/90{background-color:rgb(255 241 242 / 0.9)}.bg-rose-500\/15{background-color:rgb(244 63 94 / 0.15)}.bg-slate-100\/40{background-color:rgb(241 245 249 / 0.4)}.bg-slate-50\/90{background-color:rgb(248 250 252 / 0.9)}.bg-gradient-to-br{background-image:linear-gradient(to bottom right, var(--tw-gradient-stops))}.bg-gradient-to-r{background-image:linear-gradient(to right, var(--tw-gradient-stops))}.from-amber-500\/15{--tw-gradient-from:rgb(245 158 11 / 0.15) var(--tw-gradient-from-position);--tw-gradient-to:rgb(245 158 11 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-emerald-50\/80{--tw-gradient-from:rgb(236 253 245 / 0.8) var(--tw-gradient-from-position);--tw-gradient-to:rgb(236 253 245 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-emerald-600{--tw-gradient-from:#059669 var(--tw-gradient-from-position);--tw-gradient-to:rgb(5 150 105 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-emerald-900{--tw-gradient-from:#064e3b var(--tw-gradient-from-position);--tw-gradient-to:rgb(6 78 59 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-slate-800{--tw-gradient-from:#1e293b var(--tw-gradient-from-position);--tw-gradient-to:rgb(30 41 59 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.via-slate-50{--tw-gradient-to:rgb(248 250 252 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), #f8fafc var(--tw-gradient-via-position), var(--tw-gradient-to)}.via-teal-800{--tw-gradient-to:rgb(17 94 89 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), #115e59 var(--tw-gradient-via-position), var(--tw-gradient-to)}.to-amber-50\/70{--tw-gradient-to:rgb(255 251 235 / 0.7) var(--tw-gradient-to-position)}.to-rose-500\/15{--tw-gradient-to:rgb(244 63 94 / 0.15) var(--tw-gradient-to-position)}.to-slate-900{--tw-gradient-to:#0f172a var(--tw-gradient-to-position)}.to-teal-600{--tw-gradient-to:#0d9488 var(--tw-gradient-to-position)}.object-contain{object-fit:contain}.p-1{padding:0.25rem}.p-1\.5{padding:0.375rem}.p-2{padding:0.5rem}.p-2\.5{padding:0.625rem}.p-3{padding:0.75rem}.p-3\.5{padding:0.875rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.p-6{padding:1.5rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-2\.5{padding-left:0.625rem;padding-right:0.625rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.py-5{padding-top:1.25rem;padding-bottom:1.25rem}.px-1\.5{padding-left:0.375rem;padding-right:0.375rem}.pb-3{padding-bottom:0.75rem}.pb-4{padding-bottom:1rem}.pl-9{padding-left:2.25rem}.pr-1{padding-right:0.25rem}.pr-8{padding-right:2rem}.pt-3{padding-top:0.75rem}.pt-3\.5{padding-top:0.875rem}.pt-4{padding-top:1rem}.pt-5{padding-top:1.25rem}.text-left{text-align:left}.text-center{text-align:center}.font-arabic{font-family:"Amiri", serif}.font-mono{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace}.text-2xl{font-size:1.5rem;line-height:2rem}.text-4xl{font-size:2.25rem;line-height:2.5rem}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-base{font-size:1rem;line-height:1.5rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xl{font-size:1.25rem;line-height:1.75rem}.text-xs{font-size:0.75rem;line-height:1rem}.font-bold{font-weight:700}.font-extrabold{font-weight:800}.font-medium{font-weight:500}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.leading-relaxed{line-height:1.625}.leading-snug{line-height:1.375}.leading-none{line-height:1}.leading-tight{line-height:1.25}.tracking-tight{letter-spacing:-0.025em}.tracking-wider{letter-spacing:0.05em}.text-amber-300{--tw-text-opacity:1;color:rgb(252 211 77 / var(--tw-text-opacity, 1))}.text-amber-300\/90{color:rgb(252 211 77 / 0.9)}.text-amber-600{--tw-text-opacity:1;color:rgb(217 119 6 / var(--tw-text-opacity, 1))}.text-amber-800{--tw-text-opacity:1;color:rgb(146 64 14 / var(--tw-text-opacity, 1))}.text-amber-900{--tw-text-opacity:1;color:rgb(120 53 15 / var(--tw-text-opacity, 1))}.text-emerald-100\/80{color:rgb(209 250 229 / 0.8)}.text-emerald-400{--tw-text-opacity:1;color:rgb(52 211 153 / var(--tw-text-opacity, 1))}.text-emerald-600{--tw-text-opacity:1;color:rgb(5 150 105 / var(--tw-text-opacity, 1))}.text-emerald-700{--tw-text-opacity:1;color:rgb(4 120 87 / var(--tw-text-opacity, 1))}.text-emerald-800{--tw-text-opacity:1;color:rgb(6 95 70 / var(--tw-text-opacity, 1))}.text-indigo-700{--tw-text-opacity:1;color:rgb(67 56 202 / var(--tw-text-opacity, 1))}.text-rose-400{--tw-text-opacity:1;color:rgb(251 113 133 / var(--tw-text-opacity, 1))}.text-rose-600{--tw-text-opacity:1;color:rgb(225 29 72 / var(--tw-text-opacity, 1))}.text-rose-700{--tw-text-opacity:1;color:rgb(190 18 60 / var(--tw-text-opacity, 1))}.text-slate-300{--tw-text-opacity:1;color:rgb(203 213 225 / var(--tw-text-opacity, 1))}.text-slate-400{--tw-text-opacity:1;color:rgb(148 163 184 / var(--tw-text-opacity, 1))}.text-slate-500{--tw-text-opacity:1;color:rgb(100 116 139 / var(--tw-text-opacity, 1))}.text-slate-600{--tw-text-opacity:1;color:rgb(71 85 105 / var(--tw-text-opacity, 1))}.text-slate-700{--tw-text-opacity:1;color:rgb(51 65 85 / var(--tw-text-opacity, 1))}.text-slate-800{--tw-text-opacity:1;color:rgb(30 41 59 / var(--tw-text-opacity, 1))}.text-slate-900{--tw-text-opacity:1;color:rgb(15 23 42 / var(--tw-text-opacity, 1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.text-amber-700{--tw-text-opacity:1;color:rgb(180 83 9 / var(--tw-text-opacity, 1))}.opacity-0{opacity:0}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-md{--tw-shadow:0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 4px 6px -1px var(--tw-shadow-color), 0 2px 4px -2px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-sm{--tw-shadow:0 1px 2px 0 rgb(0 0 0 / 0.05);--tw-shadow-colored:0 1px 2px 0 var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-xl{--tw-shadow:0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 20px 25px -5px var(--tw-shadow-color), 0 8px 10px -6px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-emerald-600\/20{--tw-shadow-color:rgb(5 150 105 / 0.2);--tw-shadow:var(--tw-shadow-colored)}.shadow-emerald-500\/15{--tw-shadow-color:rgb(16 185 129 / 0.15);--tw-shadow:var(--tw-shadow-colored)}.ring-2{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000)}.ring-emerald-500{--tw-ring-opacity:1;--tw-ring-color:rgb(16 185 129 / var(--tw-ring-opacity, 1))}.blur-3xl{--tw-blur:blur(64px);filter:var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow)}.backdrop-blur-sm{--tw-backdrop-blur:blur(4px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition-all{transition-property:all;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-colors{transition-property:color, background-color, border-color, fill, stroke, -webkit-text-decoration-color;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, -webkit-text-decoration-color;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-transform{transition-property:transform;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.duration-300{transition-duration:300ms}.selection\:bg-emerald-500 *::selection{--tw-bg-opacity:1;background-color:rgb(16 185 129 / var(--tw-bg-opacity, 1))}.selection\:text-white *::selection{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.selection\:bg-emerald-500::selection{--tw-bg-opacity:1;background-color:rgb(16 185 129 / var(--tw-bg-opacity, 1))}.selection\:text-white::selection{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.placeholder\:text-slate-400::placeholder{--tw-text-opacity:1;color:rgb(148 163 184 / var(--tw-text-opacity, 1))}.hover\:scale-110:hover{--tw-scale-x:1.1;--tw-scale-y:1.1;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.hover\:scale-\[1\.01\]:hover{--tw-scale-x:1.01;--tw-scale-y:1.01;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.hover\:bg-emerald-100:hover{--tw-bg-opacity:1;background-color:rgb(209 250 229 / var(--tw-bg-opacity, 1))}.hover\:bg-emerald-500:hover{--tw-bg-opacity:1;background-color:rgb(16 185 129 / var(--tw-bg-opacity, 1))}.hover\:bg-slate-100:hover{--tw-bg-opacity:1;background-color:rgb(241 245 249 / var(--tw-bg-opacity, 1))}.hover\:bg-slate-200\/80:hover{background-color:rgb(226 232 240 / 0.8)}.hover\:bg-slate-700:hover{--tw-bg-opacity:1;background-color:rgb(51 65 85 / var(--tw-bg-opacity, 1))}.hover\:bg-slate-800:hover{--tw-bg-opacity:1;background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1))}.hover\:bg-emerald-50\/80:hover{background-color:rgb(236 253 245 / 0.8)}.hover\:from-emerald-500:hover{--tw-gradient-from:#10b981 var(--tw-gradient-from-position);--tw-gradient-to:rgb(16 185 129 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.hover\:to-teal-500:hover{--tw-gradient-to:#14b8a6 var(--tw-gradient-to-position)}.hover\:text-rose-700:hover{--tw-text-opacity:1;color:rgb(190 18 60 / var(--tw-text-opacity, 1))}.hover\:text-slate-600:hover{--tw-text-opacity:1;color:rgb(71 85 105 / var(--tw-text-opacity, 1))}.hover\:text-slate-700:hover{--tw-text-opacity:1;color:rgb(51 65 85 / var(--tw-text-opacity, 1))}.hover\:text-slate-900:hover{--tw-text-opacity:1;color:rgb(15 23 42 / var(--tw-text-opacity, 1))}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}.focus\:ring-2:focus{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000)}.focus\:ring-emerald-500:focus{--tw-ring-opacity:1;--tw-ring-color:rgb(16 185 129 / var(--tw-ring-opacity, 1))}.focus\:ring-emerald-500\/50:focus{--tw-ring-color:rgb(16 185 129 / 0.5)}.active\:scale-\[0\.99\]:active{--tw-scale-x:0.99;--tw-scale-y:0.99;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.group:hover .group-hover\:scale-105{--tw-scale-x:1.05;--tw-scale-y:1.05;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.group:hover .group-hover\:text-emerald-700{--tw-text-opacity:1;color:rgb(4 120 87 / var(--tw-text-opacity, 1))}.dark\:block:is(.dark *){display:block}.dark\:hidden:is(.dark *){display:none}.dark\:border-amber-800\/50:is(.dark *){border-color:rgb(146 64 14 / 0.5)}.dark\:border-amber-800\/60:is(.dark *){border-color:rgb(146 64 14 / 0.6)}.dark\:border-amber-800\/70:is(.dark *){border-color:rgb(146 64 14 / 0.7)}.dark\:border-emerald-800\/60:is(.dark *){border-color:rgb(6 95 70 / 0.6)}.dark\:border-emerald-800\/70:is(.dark *){border-color:rgb(6 95 70 / 0.7)}.dark\:border-indigo-800\/70:is(.dark *){border-color:rgb(55 48 163 / 0.7)}.dark\:border-rose-800\/70:is(.dark *){border-color:rgb(159 18 57 / 0.7)}.dark\:border-slate-700:is(.dark *){--tw-border-opacity:1;border-color:rgb(51 65 85 / var(--tw-border-opacity, 1))}.dark\:border-slate-700\/80:is(.dark *){border-color:rgb(51 65 85 / 0.8)}.dark\:border-slate-800:is(.dark *){--tw-border-opacity:1;border-color:rgb(30 41 59 / var(--tw-border-opacity, 1))}.dark\:border-rose-800\/50:is(.dark *){border-color:rgb(159 18 57 / 0.5)}.dark\:border-slate-700\/70:is(.dark *){border-color:rgb(51 65 85 / 0.7)}.dark\:bg-amber-500\/10:is(.dark *){background-color:rgb(245 158 11 / 0.1)}.dark\:bg-amber-950:is(.dark *){--tw-bg-opacity:1;background-color:rgb(69 26 3 / var(--tw-bg-opacity, 1))}.dark\:bg-amber-950\/50:is(.dark *){background-color:rgb(69 26 3 / 0.5)}.dark\:bg-emerald-500\/10:is(.dark *){background-color:rgb(16 185 129 / 0.1)}.dark\:bg-emerald-600:is(.dark *){--tw-bg-opacity:1;background-color:rgb(5 150 105 / var(--tw-bg-opacity, 1))}.dark\:bg-emerald-950:is(.dark *){--tw-bg-opacity:1;background-color:rgb(2 44 34 / var(--tw-bg-opacity, 1))}.dark\:bg-emerald-950\/40:is(.dark *){background-color:rgb(2 44 34 / 0.4)}.dark\:bg-emerald-950\/50:is(.dark *){background-color:rgb(2 44 34 / 0.5)}.dark\:bg-indigo-950\/50:is(.dark *){background-color:rgb(30 27 75 / 0.5)}.dark\:bg-rose-500\/10:is(.dark *){background-color:rgb(244 63 94 / 0.1)}.dark\:bg-rose-950:is(.dark *){--tw-bg-opacity:1;background-color:rgb(76 5 25 / var(--tw-bg-opacity, 1))}.dark\:bg-rose-950\/50:is(.dark *){background-color:rgb(76 5 25 / 0.5)}.dark\:bg-slate-700:is(.dark *){--tw-bg-opacity:1;background-color:rgb(51 65 85 / var(--tw-bg-opacity, 1))}.dark\:bg-slate-800:is(.dark *){--tw-bg-opacity:1;background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1))}.dark\:bg-slate-800\/80:is(.dark *){background-color:rgb(30 41 59 / 0.8)}.dark\:bg-slate-800\/90:is(.dark *){background-color:rgb(30 41 59 / 0.9)}.dark\:bg-slate-900:is(.dark *){--tw-bg-opacity:1;background-color:rgb(15 23 42 / var(--tw-bg-opacity, 1))}.dark\:bg-slate-900\/75:is(.dark *){background-color:rgb(15 23 42 / 0.75)}.dark\:bg-slate-900\/80:is(.dark *){background-color:rgb(15 23 42 / 0.8)}.dark\:bg-slate-900\/85:is(.dark *){background-color:rgb(15 23 42 / 0.85)}.dark\:bg-emerald-900\/70:is(.dark *){background-color:rgb(6 78 59 / 0.7)}.dark\:bg-rose-950\/30:is(.dark *){background-color:rgb(76 5 25 / 0.3)}.dark\:bg-rose-950\/45:is(.dark *){background-color:rgb(76 5 25 / 0.45)}.dark\:bg-slate-800\/20:is(.dark *){background-color:rgb(30 41 59 / 0.2)}.dark\:bg-slate-800\/60:is(.dark *){background-color:rgb(30 41 59 / 0.6)}.dark\:bg-slate-800\/70:is(.dark *){background-color:rgb(30 41 59 / 0.7)}.dark\:from-amber-950\/50:is(.dark *){--tw-gradient-from:rgb(69 26 3 / 0.5) var(--tw-gradient-from-position);--tw-gradient-to:rgb(69 26 3 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.dark\:from-slate-800:is(.dark *){--tw-gradient-from:#1e293b var(--tw-gradient-from-position);--tw-gradient-to:rgb(30 41 59 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.dark\:from-slate-950:is(.dark *){--tw-gradient-from:#020617 var(--tw-gradient-from-position);--tw-gradient-to:rgb(2 6 23 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.dark\:via-slate-900:is(.dark *){--tw-gradient-to:rgb(15 23 42 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), #0f172a var(--tw-gradient-via-position), var(--tw-gradient-to)}.dark\:to-emerald-950\/40:is(.dark *){--tw-gradient-to:rgb(2 44 34 / 0.4) var(--tw-gradient-to-position)}.dark\:to-rose-950\/40:is(.dark *){--tw-gradient-to:rgb(76 5 25 / 0.4) var(--tw-gradient-to-position)}.dark\:to-slate-950:is(.dark *){--tw-gradient-to:#020617 var(--tw-gradient-to-position)}.dark\:text-amber-300:is(.dark *){--tw-text-opacity:1;color:rgb(252 211 77 / var(--tw-text-opacity, 1))}.dark\:text-amber-400:is(.dark *){--tw-text-opacity:1;color:rgb(251 191 36 / var(--tw-text-opacity, 1))}.dark\:text-emerald-300:is(.dark *){--tw-text-opacity:1;color:rgb(110 231 183 / var(--tw-text-opacity, 1))}.dark\:text-emerald-400:is(.dark *){--tw-text-opacity:1;color:rgb(52 211 153 / var(--tw-text-opacity, 1))}.dark\:text-indigo-300:is(.dark *){--tw-text-opacity:1;color:rgb(165 180 252 / var(--tw-text-opacity, 1))}.dark\:text-rose-300:is(.dark *){--tw-text-opacity:1;color:rgb(253 164 175 / var(--tw-text-opacity, 1))}.dark\:text-rose-400:is(.dark *){--tw-text-opacity:1;color:rgb(251 113 133 / var(--tw-text-opacity, 1))}.dark\:text-slate-100:is(.dark *){--tw-text-opacity:1;color:rgb(241 245 249 / var(--tw-text-opacity, 1))}.dark\:text-slate-200:is(.dark *){--tw-text-opacity:1;color:rgb(226 232 240 / var(--tw-text-opacity, 1))}.dark\:text-slate-300:is(.dark *){--tw-text-opacity:1;color:rgb(203 213 225 / var(--tw-text-opacity, 1))}.dark\:text-slate-400:is(.dark *){--tw-text-opacity:1;color:rgb(148 163 184 / var(--tw-text-opacity, 1))}.dark\:text-white:is(.dark *){--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.dark\:ring-emerald-400:is(.dark *){--tw-ring-opacity:1;--tw-ring-color:rgb(52 211 153 / var(--tw-ring-opacity, 1))}.dark\:hover\:bg-emerald-500:hover:is(.dark *){--tw-bg-opacity:1;background-color:rgb(16 185 129 / var(--tw-bg-opacity, 1))}.dark\:hover\:bg-emerald-950:hover:is(.dark *){--tw-bg-opacity:1;background-color:rgb(2 44 34 / var(--tw-bg-opacity, 1))}.dark\:hover\:bg-slate-700:hover:is(.dark *){--tw-bg-opacity:1;background-color:rgb(51 65 85 / var(--tw-bg-opacity, 1))}.dark\:hover\:bg-slate-800:hover:is(.dark *){--tw-bg-opacity:1;background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1))}.dark\:hover\:bg-emerald-950\/40:hover:is(.dark *){background-color:rgb(2 44 34 / 0.4)}.dark\:hover\:text-slate-200:hover:is(.dark *){--tw-text-opacity:1;color:rgb(226 232 240 / var(--tw-text-opacity, 1))}.dark\:hover\:text-white:hover:is(.dark *){--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.group:hover .dark\:group-hover\:text-emerald-300:is(.dark *){--tw-text-opacity:1;color:rgb(110 231 183 / var(--tw-text-opacity, 1))}@media (min-width: 640px){.sm\:block{display:block}.sm\:hidden{display:none}.sm\:h-14{height:3.5rem}.sm\:min-h-\[96px\]{min-height:96px}.sm\:min-h-\[98px\]{min-height:98px}.sm\:w-20{width:5rem}.sm\:w-60{width:15rem}.sm\:flex-initial{flex:0 1 auto}.sm\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.sm\:flex-row{flex-direction:row}.sm\:items-center{align-items:center}.sm\:gap-2\.5{gap:0.625rem}.sm\:self-auto{align-self:auto}.sm\:p-6{padding:1.5rem}.sm\:p-2\.5{padding:0.625rem}.sm\:px-6{padding-left:1.5rem;padding-right:1.5rem}.sm\:py-8{padding-top:2rem;padding-bottom:2rem}.sm\:text-2xl{font-size:1.5rem;line-height:2rem}.sm\:text-3xl{font-size:1.875rem;line-height:2.25rem}.sm\:text-5xl{font-size:3rem;line-height:1}.sm\:text-lg{font-size:1.125rem;line-height:1.75rem}.sm\:text-sm{font-size:0.875rem;line-height:1.25rem}.sm\:text-xl{font-size:1.25rem;line-height:1.75rem}.sm\:text-xs{font-size:0.75rem;line-height:1rem}}@media (min-width: 768px){.md\:flex{display:flex}.md\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}}@media (min-width: 1024px){.lg\:col-span-4{grid-column:span 4 / span 4}.lg\:col-span-8{grid-column:span 8 / span 8}.lg\:grid-cols-12{grid-template-columns:repeat(12, minmax(0, 1fr))}.lg\:grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.lg\:flex-row{flex-direction:row}.lg\:items-center{align-items:center}.lg\:justify-between{justify-content:space-between}.lg\:px-8{padding-left:2rem;padding-right:2rem}}@media (min-width: 1280px){.xl\:grid-cols-4{grid-template-columns:repeat(4, minmax(0, 1fr))}}</style></head>
+<body class="min-h-screen bg-gradient-to-br from-emerald-50/80 via-slate-50 to-amber-50/70 dark:from-slate-950 dark:via-slate-900 dark:to-emerald-950/40 text-slate-800 dark:text-slate-100 transition-colors duration-300 selection:bg-emerald-500 selection:text-white">
+
+  <!-- Decorative Ambient Blobs -->
+  <div class="fixed inset-0 overflow-hidden pointer-events-none -z-10">
+    <div class="absolute -top-24 -left-24 w-96 h-96 bg-emerald-400/20 dark:bg-emerald-500/10 rounded-full blur-3xl"></div>
+    <div class="absolute top-1/3 -right-24 w-96 h-96 bg-amber-300/20 dark:bg-amber-500/10 rounded-full blur-3xl"></div>
+    <div class="absolute -bottom-24 left-1/3 w-96 h-96 bg-rose-300/15 dark:bg-rose-500/10 rounded-full blur-3xl"></div>
+  </div>
+
+  <!-- Toast Notification (Replacement for alert) -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
+    <div class="bg-slate-900 dark:bg-slate-800 text-white px-4 py-3 rounded-2xl shadow-xl border border-slate-700/60 flex items-center gap-2.5 text-sm font-medium">
+      <span id="toastIcon" class="text-emerald-400">✓</span>
+      <span id="toastMsg">Pesan tersimpan</span>
+    </div>
+  </div>
+
+  <!-- Main Container -->
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8">
+
+    <!-- Top Header Bento Bar -->
+    <header class="glass-card bg-white/80 dark:bg-slate-900/75 border border-white/60 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-sm mb-6">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <!-- Title, Uploaded Logo & Subtitle -->
+        <div class="flex items-start sm:items-center gap-3.5">
+          <!-- Container Logo BPBJ (Mendukung logo.png & upload kustom) -->
+          <div class="relative group shrink-0">
+            <div class="w-16 h-12 sm:w-20 sm:h-14 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 p-1.5 flex items-center justify-center shadow-md overflow-hidden">
+              <img id="brandLogoImg" src="logo.png" alt="Logo BPBJ Aceh" class="w-full h-full object-contain" onerror="this.style.display='none'; document.getElementById('brandLogoFallback').classList.remove('hidden');" style="display: none;">
+              <!-- Fallback SVG apabila file logo.png belum dimuat di preview -->
+              <svg id="brandLogoFallback" class="w-full h-full" viewBox="0 0 220 90" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#fde68a"></stop>
+                    <stop offset="50%" stop-color="#d97706"></stop>
+                    <stop offset="100%" stop-color="#fef08a"></stop>
+                  </linearGradient>
+                  <linearGradient id="redGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stop-color="#ef4444"></stop>
+                    <stop offset="100%" stop-color="#991b1b"></stop>
+                  </linearGradient>
+                </defs>
+                <text x="50%" y="62%" dominant-baseline="middle" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-weight="900" font-size="56" letter-spacing="-2" stroke="url(#goldGrad)" stroke-width="3">
+                  <tspan fill="#111827">b</tspan><tspan fill="url(#redGrad)">p</tspan><tspan fill="#111827">bj</tspan>
+                </text>
+              </svg>
+            </div>
+            <!-- Tombol Ganti Logo Cepat -->
+            <label for="logoUploadInput" title="Ganti / Muat Ulang File Logo" class="absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-md cursor-pointer transition-transform hover:scale-110">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path d="M12 5v14M5 12h14"></path>
+              </svg>
+            </label>
+            <input id="logoUploadInput" type="file" accept="image/*" class="hidden">
+          </div>
+
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                Kalender Kerja &amp; Libur <span class="text-emerald-600 dark:text-emerald-400">2027</span>
+              </h1>
+              <span class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border border-amber-300/60 dark:border-amber-800/60">
+                BPBJ Setda Aceh
+              </span>
+              <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
+                1448 H – 1449 H
+              </span>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              Biro Pengadaan Barang dan Jasa Aceh • SKB 3 Menteri (18 Libur Nasional &amp; 8 Cuti Bersama)
+            </p>
+          </div>
+        </div>
+
+        <!-- Controls: Search, View Switcher, Theme Toggle -->
+        <div class="flex flex-wrap items-center gap-2.5">
+          <!-- Search Input -->
+          <div class="relative flex-1 sm:flex-initial min-w-[200px] sm:w-60">
+            <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <circle cx="11" cy="11" r="8"></circle>
+              <path d="m21 21-4.3-4.3"></path>
+            </svg>
+            <input id="searchInput" type="text" placeholder="Cari libur, Nyepi, Ramadan..." class="w-full pl-9 pr-8 py-2 text-sm rounded-2xl bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 text-slate-800 dark:text-slate-100 placeholder:text-slate-400">
+            <button id="clearSearchBtn" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs p-1">✕</button>
+          </div>
+
+          <!-- Dual View Switcher -->
+          <div class="inline-flex p-1 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700">
+            <button id="btnViewMonthly" class="px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-xl transition-all bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-sm">
+              Bulanan
+            </button>
+            <button id="btnViewYearly" class="px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-xl transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white">
+              12 Bulan
+            </button>
+          </div>
+
+          <!-- Dark / Light Mode Toggle -->
+          <button id="themeToggle" aria-label="Ganti Tema" class="p-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 border border-slate-200/70 dark:border-slate-700 text-slate-700 dark:text-amber-300 transition-colors" title="Mode Gelap / Terang">
+            <!-- Sun Icon -->
+            <svg id="iconSun" class="w-5 h-5 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+            <!-- Moon Icon -->
+            <svg id="iconMoon" class="w-5 h-5 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+            </svg>
+          </button>
+
+          <!-- Tombol Export / Panduan APK Android -->
+          <button id="openApkModalBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow-sm transition-all" title="Pasang di Android / Build APK">
+            <svg class="w-4 h-4 text-emerald-400 dark:text-white" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85a.637.637 0 0 0-.83.22l-1.88 3.24a11.43 11.43 0 0 0-8.94 0L5.65 5.67a.643.643 0 0 0-.87-.2c-.28.18-.37.54-.22.83L6.4 9.48A10.81 10.81 0 0 0 1 18h22a10.81 10.81 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"></path>
+            </svg>
+            <span>APK / Android</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Filter Toggles Bar -->
+      <div class="mt-4 pt-3.5 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider mr-1">Filter:</span>
+
+          <button data-filter="national" class="filter-chip active inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/70">
+            <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+            Libur Nasional (18)
+          </button>
+
+          <button data-filter="cuti" class="filter-chip active inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/70">
+            <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+            Cuti Bersama (8)
+          </button>
+
+          <button data-filter="hijri" class="filter-chip active inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70">
+            <span>🌙</span>
+            Hijriah &amp; Puasa Sunnah
+          </button>
+
+          <button data-filter="notes" class="filter-chip active inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/70">
+            <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+            Catatan Pribadi
+          </button>
+        </div>
+
+        <div class="text-xs text-slate-500 dark:text-slate-400 hidden md:flex items-center gap-3">
+          <span class="inline-flex items-center gap-1">🌙 Puasa Sunnah (Ayyamul Bidh / Arafah / Asyura)</span>
+        </div>
+      </div>
+
+      <!-- Search Results Dropdown / Banner -->
+      <div id="searchResultsBox" class="hidden mt-4 pt-3 border-t border-slate-200/70 dark:border-slate-800">
+        <div class="flex items-center justify-between mb-2">
+          <span id="searchCountLabel" class="text-xs font-semibold text-emerald-700 dark:text-emerald-400">Hasil pencarian</span>
+          <button id="closeSearchResults" class="text-xs text-slate-400 hover:text-slate-600">Tutup</button>
+        </div>
+        <div id="searchResultsList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1"></div>
+      </div>
+    </header>
+
+    <!-- Main Bento Grid Layout -->
+    <div id="monthlyLayout" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- Left / Center: Calendar Card (8 Cols on Desktop) -->
+      <main class="lg:col-span-8 glass-card bg-white/85 dark:bg-slate-900/80 border border-white/60 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-sm">
+        <!-- Month Navigation Header -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+          <div>
+            <div class="flex items-center gap-2.5">
+              <h2 id="currentMonthTitle" class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">Januari 2027</h2>
+              <span id="monthHolidayBadge" class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">2 Hari Libur/Cuti</span>
+            </div>
+            <p id="currentHijriRange" class="text-sm font-medium text-emerald-700 dark:text-emerald-400 mt-0.5 font-arabic text-base">Rajab – Syakban 1448 H</p>
+          </div>
+
+          <div class="flex items-center gap-2 self-start sm:self-auto">
+            <button id="prevMonthBtn" class="p-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-emerald-100 dark:hover:bg-emerald-950 text-slate-700 dark:text-slate-200 transition-colors" title="Bulan Sebelumnya">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path d="m15 18-6-6 6-6"></path>
+              </svg>
+            </button>
+
+            <select id="monthSelector" aria-label="Pilih Bulan" class="px-3.5 py-2 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-sm font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+              <option value="0">Januari 2027</option>
+              <option value="1">Februari 2027</option>
+              <option value="2">Maret 2027</option>
+              <option value="3">April 2027</option>
+              <option value="4">Mei 2027</option>
+              <option value="5">Juni 2027</option>
+              <option value="6">Juli 2027</option>
+              <option value="7">Agustus 2027</option>
+              <option value="8">September 2027</option>
+              <option value="9">Oktober 2027</option>
+              <option value="10">November 2027</option>
+              <option value="11">Desember 2027</option>
+            </select>
+
+            <button id="nextMonthBtn" class="p-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-emerald-100 dark:hover:bg-emerald-950 text-slate-700 dark:text-slate-200 transition-colors" title="Bulan Berikutnya">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path d="m9 18 6-6-6-6"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Day Names Header -->
+        <div class="grid grid-cols-7 gap-1.5 sm:gap-2.5 mb-2 text-center">
+          <div class="py-2 text-xs font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Min</div>
+          <div class="py-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Sen</div>
+          <div class="py-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Sel</div>
+          <div class="py-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Rab</div>
+          <div class="py-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Kam</div>
+          <div class="py-2 text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Jum</div>
+          <div class="py-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Sab</div>
+        </div>
+
+        <!-- Calendar Days Grid -->
+        <div id="calendarGrid" class="grid grid-cols-7 gap-1.5 sm:gap-2.5"><div class="min-h-[74px] sm:min-h-[96px] rounded-2xl bg-slate-100/40 dark:bg-slate-800/20 border border-transparent"></div><div class="min-h-[74px] sm:min-h-[96px] rounded-2xl bg-slate-100/40 dark:bg-slate-800/20 border border-transparent"></div><div class="min-h-[74px] sm:min-h-[96px] rounded-2xl bg-slate-100/40 dark:bg-slate-800/20 border border-transparent"></div><div class="min-h-[74px] sm:min-h-[96px] rounded-2xl bg-slate-100/40 dark:bg-slate-800/20 border border-transparent"></div><div class="min-h-[74px] sm:min-h-[96px] rounded-2xl bg-slate-100/40 dark:bg-slate-800/20 border border-transparent"></div><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-rose-50/90 dark:bg-rose-950/45 border-rose-200 dark:border-rose-800/70 ring-2 ring-emerald-500 dark:ring-emerald-400 shadow-md shadow-emerald-500/15">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-rose-600 dark:text-rose-400">1</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                23
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden">
+            <div class="hidden sm:block truncate text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-300">
+              Tahun Baru 2027 Masehi
+            </div>
+            <div class="sm:hidden w-2 h-2 rounded-full bg-rose-500"></div>
+          </div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">2</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                24
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-rose-600 dark:text-rose-400">3</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                25
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">4</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                26
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-rose-50/90 dark:bg-rose-950/45 border-rose-200 dark:border-rose-800/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-rose-600 dark:text-rose-400">5</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                27
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden">
+            <div class="hidden sm:block truncate text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-300">
+              Isra Mikraj Nabi Muhammad SAW
+            </div>
+            <div class="sm:hidden w-2 h-2 rounded-full bg-rose-500"></div>
+          </div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">6</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                28
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">7</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                29
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-emerald-700 dark:text-emerald-400">8</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                30
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">9</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold px-1.5 py-0.5 rounded-md bg-emerald-600 text-white">
+                1 Syak
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-rose-600 dark:text-rose-400">10</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                2
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">11</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                3
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">12</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                4
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">13</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                5
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">14</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                6
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-emerald-700 dark:text-emerald-400">15</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                7
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">16</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                8
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-rose-600 dark:text-rose-400">17</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                9
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">18</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                10
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">19</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                11
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">20</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                12
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">21</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                13
+              </span>
+              <span class="text-[10px] mt-0.5" title="Puasa Sunnah">🌙</span>
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-emerald-700 dark:text-emerald-400">22</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                14
+              </span>
+              <span class="text-[10px] mt-0.5" title="Puasa Sunnah">🌙</span>
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">23</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                15
+              </span>
+              <span class="text-[10px] mt-0.5" title="Puasa Sunnah">🌙</span>
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-rose-600 dark:text-rose-400">24</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                16
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">25</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                17
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">26</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                18
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">27</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                19
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">28</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                20
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-emerald-700 dark:text-emerald-400">29</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                21
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-slate-800 dark:text-slate-100">30</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                22
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button><button type="button" class="calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70">
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none text-rose-600 dark:text-rose-400">31</span>
+            
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold text-slate-400 dark:text-slate-400">
+                23
+              </span>
+              
+            </div>
+          
+          </div>
+          <div class="w-full space-y-1 mt-1 overflow-hidden"></div>
+        </button></div>
+
+        <!-- Monthly Holiday & Cuti Bersama List -->
+        <div class="mt-6 pt-5 border-t border-slate-200/70 dark:border-slate-800">
+          <h3 class="text-sm font-bold text-slate-800 dark:text-slate-200 mb-3 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+            Keterangan Libur &amp; Hari Penting Bulan Ini
+          </h3>
+          <div id="monthEventsList" class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          <button onclick="selectDate('2027-01-01')" class="flex items-start gap-3 p-3 rounded-2xl border text-left transition-all hover:scale-[1.01] bg-rose-50/70 dark:bg-rose-950/30 border-rose-200/70 dark:border-rose-800/50">
+            <div class="w-8 h-8 rounded-xl bg-white dark:bg-slate-900 shadow-xs flex flex-col items-center justify-center shrink-0 font-extrabold text-xs text-slate-800 dark:text-slate-100">
+              1
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Libur Nasional</span>
+              </div>
+              <div class="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 truncate mt-0.5">
+                Tahun Baru 2027 Masehi
+              </div>
+            </div>
+          </button>
+        
+          <button onclick="selectDate('2027-01-05')" class="flex items-start gap-3 p-3 rounded-2xl border text-left transition-all hover:scale-[1.01] bg-rose-50/70 dark:bg-rose-950/30 border-rose-200/70 dark:border-rose-800/50">
+            <div class="w-8 h-8 rounded-xl bg-white dark:bg-slate-900 shadow-xs flex flex-col items-center justify-center shrink-0 font-extrabold text-xs text-slate-800 dark:text-slate-100">
+              5
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Libur Nasional</span>
+              </div>
+              <div class="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 truncate mt-0.5">
+                Isra Mikraj Nabi Muhammad SAW
+              </div>
+            </div>
+          </button>
+        </div>
+        </div>
+      </main>
+
+      <!-- Right Sidebar: Selected Day Details & Long Weekends (4 Cols on Desktop) -->
+      <aside class="lg:col-span-4 space-y-6">
+
+        <!-- Selected Date Detail Card -->
+        <section id="detailCard" class="glass-card bg-white/90 dark:bg-slate-900/85 border border-white/60 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Detail Tanggal</span>
+            <span id="detailDayStatusBadge" class="px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">Libur Nasional</span>
+          </div>
+
+          <!-- Big Date Display -->
+          <div class="flex items-baseline gap-3">
+            <div id="detailDateBig" class="text-4xl sm:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight">1</div>
+            <div>
+              <div id="detailGregorianFull" class="text-base font-bold text-slate-800 dark:text-slate-100">Jumat, 1 Januari 2027</div>
+              <div id="detailHijriFull" class="text-sm font-semibold text-emerald-700 dark:text-emerald-400">23 Rajab 1448 H</div>
+            </div>
+          </div>
+
+          <!-- Event / Holiday Description Box -->
+          <div id="detailEventsContainer" class="mt-4 space-y-2.5">
+          <div class="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800/70">
+            <div class="text-xs font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wider mb-0.5">🇮🇩 Hari Libur Nasional</div>
+            <div class="text-sm font-extrabold text-slate-900 dark:text-white">Tahun Baru 2027 Masehi</div>
+            <p class="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">Perayaan pergantian tahun kalender Masehi 2027.</p>
+          </div>
+        </div>
+
+          <!-- Personal Note Form -->
+          <div class="mt-5 pt-4 border-t border-slate-200/70 dark:border-slate-800">
+            <div class="flex items-center justify-between mb-2">
+              <label for="noteInput" class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <span>📝</span> Catatan / Pengingat Pribadi
+              </label>
+              <button id="deleteNoteBtn" class="hidden text-xs font-semibold text-rose-600 hover:text-rose-700 dark:text-rose-400">
+                Hapus
+              </button>
+            </div>
+            <textarea id="noteInput" rows="2" placeholder="Tulis rencana liburan, jadwal mudik, atau pengingat..." class="w-full p-3 text-sm rounded-2xl bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 resize-none"></textarea>
+            <button id="saveNoteBtn" class="mt-2 w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-sm font-bold shadow-md shadow-emerald-600/20 transition-all active:scale-[0.99]">
+              Simpan Catatan
+            </button>
+          </div>
+        </section>
+
+        <!-- Long Weekend Recommendations Bento Card -->
+        <section class="glass-card bg-white/85 dark:bg-slate-900/80 border border-white/60 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                <span>🌴</span> Rekomendasi Long Weekend
+              </h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Klik untuk langsung melihat jadwal di kalender</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-xl text-xs font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+              2027
+            </span>
+          </div>
+
+          <div id="longWeekendList" class="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
+        <button onclick="selectDate('2027-01-01')" class="w-full text-left p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 hover:bg-emerald-50/80 dark:hover:bg-emerald-950/40 border border-slate-200/70 dark:border-slate-700/70 transition-all group">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-800 dark:text-slate-100 group-hover:text-emerald-700 dark:group-hover:text-emerald-300">
+              Libur Tahun Baru
+            </span>
+            <span class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-300 shrink-0">
+              3 Hari
+            </span>
+          </div>
+          <div class="text-xs font-bold text-amber-700 dark:text-amber-400 mt-1">1 – 3 Januari 2027</div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">Jumat (Libur Tahun Baru) + Sabtu &amp; Minggu</p>
+        </button>
+      
+        <button onclick="selectDate('2027-02-05')" class="w-full text-left p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 hover:bg-emerald-50/80 dark:hover:bg-emerald-950/40 border border-slate-200/70 dark:border-slate-700/70 transition-all group">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-800 dark:text-slate-100 group-hover:text-emerald-700 dark:group-hover:text-emerald-300">
+              Libur Panjang Imlek
+            </span>
+            <span class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-300 shrink-0">
+              3 Hari
+            </span>
+          </div>
+          <div class="text-xs font-bold text-amber-700 dark:text-amber-400 mt-1">5 – 7 Februari 2027</div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">Jumat (Cuti Bersama), Sabtu (Imlek) + Minggu</p>
+        </button>
+      
+        <button onclick="selectDate('2027-03-08')" class="w-full text-left p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 hover:bg-emerald-50/80 dark:hover:bg-emerald-950/40 border border-slate-200/70 dark:border-slate-700/70 transition-all group">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-800 dark:text-slate-100 group-hover:text-emerald-700 dark:group-hover:text-emerald-300">
+              Super Long Weekend Nyepi &amp; Idulfitri
+            </span>
+            <span class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-300 shrink-0">
+              10 Hari
+            </span>
+          </div>
+          <div class="text-xs font-bold text-amber-700 dark:text-amber-400 mt-1">6 – 15 Maret 2027</div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">Sabtu-Minggu, Senin (Nyepi), Selasa (Cuti), Rabu-Kamis (Idulfitri), Jumat (Cuti), Sabtu-Minggu, Senin (Cuti)</p>
+        </button>
+      
+        <button onclick="selectDate('2027-03-25')" class="w-full text-left p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 hover:bg-emerald-50/80 dark:hover:bg-emerald-950/40 border border-slate-200/70 dark:border-slate-700/70 transition-all group">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-800 dark:text-slate-100 group-hover:text-emerald-700 dark:group-hover:text-emerald-300">
+              Long Weekend Paskah
+            </span>
+            <span class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-300 shrink-0">
+              4 Hari
+            </span>
+          </div>
+          <div class="text-xs font-bold text-amber-700 dark:text-amber-400 mt-1">25 – 28 Maret 2027</div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">Kamis (Cuti Bersama), Jumat (Wafat Yesus Kristus), Sabtu &amp; Minggu (Paskah)</p>
+        </button>
+      
+        <button onclick="selectDate('2027-05-06')" class="w-full text-left p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 hover:bg-emerald-50/80 dark:hover:bg-emerald-950/40 border border-slate-200/70 dark:border-slate-700/70 transition-all group">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-800 dark:text-slate-100 group-hover:text-emerald-700 dark:group-hover:text-emerald-300">
+              Long Weekend Kenaikan Yesus Kristus
+            </span>
+            <span class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-300 shrink-0">
+              4 Hari
+            </span>
+          </div>
+          <div class="text-xs font-bold text-amber-700 dark:text-amber-400 mt-1">6 – 9 Mei 2027</div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">Kamis (Kenaikan Yesus Kristus), ambil cuti Jumat 7 Mei + Sabtu-Minggu</p>
+        </button>
+      
+        <button onclick="selectDate('2027-05-17')" class="w-full text-left p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 hover:bg-emerald-50/80 dark:hover:bg-emerald-950/40 border border-slate-200/70 dark:border-slate-700/70 transition-all group">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-800 dark:text-slate-100 group-hover:text-emerald-700 dark:group-hover:text-emerald-300">
+              Super Long Weekend Iduladha &amp; Waisak
+            </span>
+            <span class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-300 shrink-0">
+              6 Hari
+            </span>
+          </div>
+          <div class="text-xs font-bold text-amber-700 dark:text-amber-400 mt-1">15 – 20 Mei 2027</div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">Sabtu-Minggu, Senin (Iduladha), Selasa-Rabu (Cuti Bersama), Kamis (Waisak)</p>
+        </button>
+      
+        <button onclick="selectDate('2027-12-24')" class="w-full text-left p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 hover:bg-emerald-50/80 dark:hover:bg-emerald-950/40 border border-slate-200/70 dark:border-slate-700/70 transition-all group">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-800 dark:text-slate-100 group-hover:text-emerald-700 dark:group-hover:text-emerald-300">
+              Long Weekend Natal &amp; Isra Mikraj
+            </span>
+            <span class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-300 shrink-0">
+              3 Hari
+            </span>
+          </div>
+          <div class="text-xs font-bold text-amber-700 dark:text-amber-400 mt-1">24 – 26 Desember 2027</div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">Jumat (Cuti Bersama), Sabtu (Natal), Minggu (Isra Mikraj)</p>
+        </button>
+      </div>
+        </section>
+
+        <!-- Galeri Visual Pengadaan Barang dan Jasa Aceh (Bento Card) -->
+        <section class="glass-card bg-white/85 dark:bg-slate-900/80 border border-white/60 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm">
+          <div class="flex items-center justify-between mb-3.5">
+            <div>
+              <h3 class="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                <span>🏛️</span> Visual BPBJ Aceh
+              </h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Ekosistem Pengadaan Barang &amp; Jasa</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+              Aceh 2027
+            </span>
+          </div>
+
+          <div class="grid grid-cols-1 gap-3">
+            <!-- Ilustrasi 1: Pembangunan Infrastruktur & Masjid Raya Baiturrahman Aceh -->
+            <div class="group relative rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-700/80 bg-gradient-to-br from-emerald-900 via-teal-800 to-slate-900 text-white p-4 shadow-sm">
+              <div class="flex items-center justify-between gap-3">
+                <div class="space-y-1 z-10">
+                  <span class="inline-block px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-amber-400/20 text-amber-300 border border-amber-400/30">
+                    Infrastruktur Daerah
+                  </span>
+                  <h4 class="text-sm font-extrabold leading-snug">Pembangunan Strategis &amp; Fasilitas Publik Aceh</h4>
+                  <p class="text-[11px] text-emerald-100/80 leading-relaxed">
+                    Dukungan proses tender transparan &amp; akuntabel untuk kemajuan Tanah Rencong.
+                  </p>
+                </div>
+                <!-- Custom SVG Ilustrasi Kubah Aceh & Gedung -->
+                <svg class="w-20 h-20 shrink-0 text-amber-300/90 group-hover:scale-105 transition-transform" viewBox="0 0 100 100" fill="none">
+                  <circle cx="50" cy="50" r="44" fill="rgba(255,255,255,0.06)"></circle>
+                  <path d="M50 16C44 26 32 32 32 45H68C68 32 56 26 50 16Z" fill="currentColor" opacity="0.9"></path>
+                  <rect x="26" y="45" width="48" height="32" rx="3" fill="rgba(255,255,255,0.18)" stroke="currentColor" stroke-width="2"></rect>
+                  <path d="M43 77V58C43 54.134 46.134 51 50 51C53.866 51 57 54.134 57 58V77" fill="rgba(16,185,129,0.5)" stroke="currentColor" stroke-width="2"></path>
+                  <rect x="16" y="34" width="6" height="43" rx="2" fill="currentColor" opacity="0.75"></rect>
+                  <rect x="78" y="34" width="6" height="43" rx="2" fill="currentColor" opacity="0.75"></rect>
+                </svg>
+              </div>
+            </div>
+
+            <!-- Ilustrasi 2: E-Purchasing, LPSE & Katalog Elektronik -->
+            <div class="grid grid-cols-2 gap-2.5">
+              <div class="rounded-2xl p-3.5 bg-gradient-to-br from-slate-800 to-slate-900 dark:from-slate-800 dark:to-slate-950 text-white border border-slate-700/80 flex flex-col justify-between">
+                <svg class="w-9 h-9 text-rose-400 mb-2" viewBox="0 0 48 48" fill="none">
+                  <rect x="6" y="10" width="36" height="24" rx="4" stroke="currentColor" stroke-width="2.5"></rect>
+                  <path d="M16 40H32M24 34V40" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"></path>
+                  <path d="M17 22L22 27L32 17" stroke="#34d399" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+                <div>
+                  <div class="text-xs font-extrabold text-white">LPSE &amp; SPSE</div>
+                  <p class="text-[10px] text-slate-300 mt-0.5 leading-snug">Layanan Pengadaan Secara Elektronik Aceh</p>
+                </div>
+              </div>
+
+              <div class="rounded-2xl p-3.5 bg-gradient-to-br from-amber-500/15 to-rose-500/15 dark:from-amber-950/50 dark:to-rose-950/40 border border-amber-300/60 dark:border-amber-800/50 flex flex-col justify-between">
+                <svg class="w-9 h-9 text-amber-600 dark:text-amber-400 mb-2" viewBox="0 0 48 48" fill="none">
+                  <path d="M10 16L24 8L38 16V32L24 40L10 32V16Z" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"></path>
+                  <path d="M10 16L24 24L38 16M24 24V40" stroke="currentColor" stroke-width="2.2"></path>
+                </svg>
+                <div>
+                  <div class="text-xs font-extrabold text-slate-900 dark:text-white">E-Katalog Lokal</div>
+                  <p class="text-[10px] text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">Pemberdayaan UMKM &amp; Produk Dalam Negeri</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </aside>
+    </div>
+
+    <!-- Yearly Overview (12 Months Grid - Hidden by default) -->
+    <section id="yearlyLayout" class="hidden animate-fade-up">
+      <div class="glass-card bg-white/85 dark:bg-slate-900/80 border border-white/60 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm mb-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
+          <div>
+            <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white">
+              Ikhtisar Tahunan 2027 (12 Bulan)
+            </h2>
+            <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+              Klik bulan mana saja untuk membuka tampilan detail bulanan
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 text-xs font-semibold">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Libur Nasional</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> Cuti Bersama</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Hari Penting Islam</span>
+          </div>
+        </div>
+
+        <div id="yearlyGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          <!-- 12 Mini Calendars populated by JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="mt-8 text-center text-xs text-slate-500 dark:text-slate-400 pb-4">
+      <p>Kalender Indonesia 2027 • Berdasarkan SKB 3 Menteri RI &amp; Kalender Hijriah Indonesia (1448 H – 1449 H)</p>
+    </footer>
+  </div>
+
+  <!-- Modal Panduan & Script Build APK Android -->
+  <div id="apkModal" class="fixed inset-0 z-50 items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm flex">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-xl w-full p-6 shadow-2xl animate-fade-up">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+        <div class="flex items-center gap-2.5">
+          <span class="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold">📱</span>
+          <div>
+            <h3 class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">Jadikan Aplikasi Android (.APK)</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">2 cara cepat memasang Kalender BPBJ Aceh 2027 di HP Android</p>
+          </div>
+        </div>
+        <button id="closeApkModalBtn" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">✕</button>
+      </div>
+
+      <div class="mt-4 space-y-4 text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-h-[65vh] overflow-y-auto pr-1">
+        <!-- Cara 1: Tanpa Coding -->
+        <div class="p-4 rounded-2xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60">
+          <div class="font-extrabold text-emerald-800 dark:text-emerald-300 mb-1">Cara 1: Langsung Jadi APK Tanpa Coding (PWABuilder / WebIntoApp)</div>
+          <ol class="list-decimal list-inside space-y-1 text-xs leading-relaxed">
+            <li>Unduh file HTML aplikasi ini menggunakan tombol <strong>"Unduh HTML Siap Build"</strong> di bawah.</li>
+            <li>Unggah file HTML tersebut ke hosting gratis (seperti <strong>Netlify Drop</strong>, <strong>Vercel</strong>, atau <strong>GitHub Pages</strong>) untuk mendapatkan tautan HTTPS.</li>
+            <li>Buka situs <strong>pwabuilder.com</strong>, tempel tautan Anda, lalu klik <strong>Package for Stores → Android</strong> untuk mengunduh file <strong>.APK</strong> siap instal.</li>
+          </ol>
+        </div>
+
+        <!-- Cara 2: Menggunakan Capacitor CLI -->
+        <div class="p-4 rounded-2xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="font-extrabold text-slate-800 dark:text-white">Cara 2: Build APK via Capacitor (Android Studio)</span>
+            <button id="copyCapacitorCmdBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 dark:bg-slate-700 text-white text-[11px] font-semibold hover:bg-slate-700">Salin Perintah</button>
+          </div>
+          <pre id="capacitorCmdBlock" class="p-3 rounded-xl bg-slate-950 text-emerald-400 text-[11px] overflow-x-auto font-mono leading-relaxed">mkdir kalender-bpbj-apk &amp;&amp; cd kalender-bpbj-apk
+npm init -y &amp;&amp; npm i @capacitor/core @capacitor/cli @capacitor/android
+npx cap init "Kalender BPBJ 2027" "id.go.acehprov.bpbj.kalender" --web-dir=www
+mkdir www &amp;&amp; cp ../kalender_indonesia_2027.html www/index.html
+npx cap add android &amp;&amp; npx cap sync
+cd android &amp;&amp; ./gradlew assembleDebug</pre>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
+            File APK akan otomatis terbuat di: <code class="text-emerald-600 dark:text-emerald-400">android/app/build/outputs/apk/debug/app-debug.apk</code>
+          </p>
+        </div>
+      </div>
+
+      <div class="mt-5 pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-end gap-2.5">
+        <button id="downloadHtmlBtn" class="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs sm:text-sm font-bold shadow-md">
+          ⬇ Unduh HTML Siap Build
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * DATA AKURAT KALENDER INDONESIA 2027 (SKB 3 MENTERI & HIJRIAH 1448-1449 H)
+     * ============================================================================
+     */
+
+    const MONTH_NAMES = [
+      "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+      "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+    ];
+
+    const DAY_NAMES = [
+      "Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"
+    ];
+
+    // 1. Daftar Hari Libur Nasional 2027 (18 Hari)
+    const NATIONAL_HOLIDAYS = {
+      "2027-01-01": {
+        title: "Tahun Baru 2027 Masehi",
+        desc: "Perayaan pergantian tahun kalender Masehi 2027."
+      },
+      "2027-01-05": {
+        title: "Isra Mikraj Nabi Muhammad SAW",
+        desc: "Peringatan perjalanan malam Nabi Muhammad SAW dari Masjidil Haram ke Masjidil Aqsa hingga Sidratul Muntaha (27 Rajab 1448 H)."
+      },
+      "2027-02-06": {
+        title: "Tahun Baru Imlek 2578 Kongzili",
+        desc: "Perayaan tahun baru masyarakat Tionghoa (Shio Kambing Api)."
+      },
+      "2027-03-08": {
+        title: "Hari Suci Nyepi (Tahun Baru Saka 1949)",
+        desc: "Hari raya umat Hindu untuk menyucikan diri melalui Catur Brata Penyepian."
+      },
+      "2027-03-10": {
+        title: "Hari Raya Idulfitri 1448 Hijriah",
+        desc: "Hari kemenangan umat Islam setelah menunaikan ibadah puasa Ramadan (1 Syawal 1448 H)."
+      },
+      "2027-03-11": {
+        title: "Hari Raya Idulfitri 1448 Hijriah",
+        desc: "Hari kedua perayaan Hari Raya Idulfitri 1448 H (2 Syawal 1448 H)."
+      },
+      "2027-03-26": {
+        title: "Wafat Yesus Kristus",
+        desc: "Peringatan Jumat Agung oleh umat Kristiani."
+      },
+      "2027-03-28": {
+        title: "Hari Kebangkitan Yesus Kristus (Paskah)",
+        desc: "Perayaan kebangkitan Yesus Kristus oleh umat Kristiani."
+      },
+      "2027-05-01": {
+        title: "Hari Buruh Internasional",
+        desc: "Peringatan hari pekerja dan buruh sedunia (May Day)."
+      },
+      "2027-05-06": {
+        title: "Kenaikan Yesus Kristus",
+        desc: "Peringatan kenaikan Yesus Kristus ke surga, 40 hari setelah Paskah."
+      },
+      "2027-05-17": {
+        title: "Hari Raya Iduladha 1448 Hijriah",
+        desc: "Hari Raya Kurban umat Islam bertepatan dengan 10 Zulhijah 1448 H."
+      },
+      "2027-05-20": {
+        title: "Hari Raya Waisak 2571 BE",
+        desc: "Peringatan Trisuci Waisak oleh umat Buddha."
+      },
+      "2027-06-01": {
+        title: "Hari Lahir Pancasila",
+        desc: "Peringatan pidato Bung Karno mengenai dasar negara Indonesia pada 1 Juni 1945."
+      },
+      "2027-06-06": {
+        title: "Tahun Baru Islam 1449 Hijriah",
+        desc: "Peringatan pergantian tahun baru Hijriah (1 Muharam 1449 H)."
+      },
+      "2027-08-15": {
+        title: "Maulid Nabi Muhammad SAW",
+        desc: "Peringatan hari kelahiran Nabi Muhammad SAW (12 Rabiulawal 1449 H)."
+      },
+      "2027-08-17": {
+        title: "Hari Kemerdekaan Republik Indonesia",
+        desc: "Peringatan Hari Ulang Tahun ke-82 Proklamasi Kemerdekaan Republik Indonesia."
+      },
+      "2027-12-25": {
+        title: "Hari Raya Natal",
+        desc: "Perayaan kelahiran Yesus Kristus oleh umat Kristiani."
+      },
+      "2027-12-26": {
+        title: "Isra Mikraj Nabi Muhammad SAW",
+        desc: "Peringatan Isra Mikraj Nabi Muhammad SAW (27 Rajab 1449 H)."
+      }
+    };
+
+    // 2. Daftar Cuti Bersama 2027 (8 Hari)
+    const CUTI_BERSAMA = {
+      "2027-02-05": {
+        title: "Cuti Bersama Tahun Baru Imlek 2578 Kongzili",
+        desc: "Cuti bersama dalam rangka perayaan Tahun Baru Imlek."
+      },
+      "2027-03-09": {
+        title: "Cuti Bersama Idulfitri 1448 Hijriah",
+        desc: "Cuti bersama menjelang Hari Raya Idulfitri 1448 H (bersambung setelah Nyepi)."
+      },
+      "2027-03-12": {
+        title: "Cuti Bersama Idulfitri 1448 Hijriah",
+        desc: "Cuti bersama dalam rangka Hari Raya Idulfitri 1448 H."
+      },
+      "2027-03-15": {
+        title: "Cuti Bersama Idulfitri 1448 Hijriah",
+        desc: "Cuti bersama dalam rangka Hari Raya Idulfitri 1448 H."
+      },
+      "2027-03-25": {
+        title: "Cuti Bersama Wafat Yesus Kristus",
+        desc: "Cuti bersama menjelang peringatan Wafat Yesus Kristus."
+      },
+      "2027-05-18": {
+        title: "Cuti Bersama Iduladha 1448 Hijriah",
+        desc: "Cuti bersama dalam rangka Hari Raya Iduladha 1448 H."
+      },
+      "2027-05-19": {
+        title: "Cuti Bersama Hari Raya Waisak 2571 BE",
+        desc: "Cuti bersama menjelang Hari Raya Waisak 2571 BE."
+      },
+      "2027-12-24": {
+        title: "Cuti Bersama Hari Raya Natal",
+        desc: "Cuti bersama menjelang perayaan Hari Raya Natal."
+      }
+    };
+
+    // 3. Rekomendasi Long Weekend 2027
+    const LONG_WEEKENDS = [
+      {
+        title: "Libur Tahun Baru",
+        range: "1 – 3 Januari 2027",
+        days: 3,
+        month: 0,
+        dateStr: "2027-01-01",
+        detail: "Jumat (Libur Tahun Baru) + Sabtu & Minggu"
+      },
+      {
+        title: "Libur Panjang Imlek",
+        range: "5 – 7 Februari 2027",
+        days: 3,
+        month: 1,
+        dateStr: "2027-02-05",
+        detail: "Jumat (Cuti Bersama), Sabtu (Imlek) + Minggu"
+      },
+      {
+        title: "Super Long Weekend Nyepi & Idulfitri",
+        range: "6 – 15 Maret 2027",
+        days: 10,
+        month: 2,
+        dateStr: "2027-03-08",
+        detail: "Sabtu-Minggu, Senin (Nyepi), Selasa (Cuti), Rabu-Kamis (Idulfitri), Jumat (Cuti), Sabtu-Minggu, Senin (Cuti)"
+      },
+      {
+        title: "Long Weekend Paskah",
+        range: "25 – 28 Maret 2027",
+        days: 4,
+        month: 2,
+        dateStr: "2027-03-25",
+        detail: "Kamis (Cuti Bersama), Jumat (Wafat Yesus Kristus), Sabtu & Minggu (Paskah)"
+      },
+      {
+        title: "Long Weekend Kenaikan Yesus Kristus",
+        range: "6 – 9 Mei 2027",
+        days: 4,
+        month: 4,
+        dateStr: "2027-05-06",
+        detail: "Kamis (Kenaikan Yesus Kristus), ambil cuti Jumat 7 Mei + Sabtu-Minggu"
+      },
+      {
+        title: "Super Long Weekend Iduladha & Waisak",
+        range: "15 – 20 Mei 2027",
+        days: 6,
+        month: 4,
+        dateStr: "2027-05-17",
+        detail: "Sabtu-Minggu, Senin (Iduladha), Selasa-Rabu (Cuti Bersama), Kamis (Waisak)"
+      },
+      {
+        title: "Long Weekend Natal & Isra Mikraj",
+        range: "24 – 26 Desember 2027",
+        days: 3,
+        month: 11,
+        dateStr: "2027-12-24",
+        detail: "Jumat (Cuti Bersama), Sabtu (Natal), Minggu (Isra Mikraj)"
+      }
+    ];
+
+    /**
+     * ============================================================================
+     * KONVERSI KALENDER HIJRIAH AKURAT (SELARAS DENGAN KEMENAG RI 2027)
+     * Anchor Points:
+     * - 2027-01-01 = 23 Rajab 1448 H
+     * - 2027-01-05 = 27 Rajab 1448 H (Isra Mikraj)
+     * - 2027-02-08 = 1 Ramadan 1448 H
+     * - 2027-03-10 = 1 Syawal 1448 H (Idulfitri)
+     * - 2027-05-08 = 1 Zulhijah 1448 H
+     * - 2027-05-17 = 10 Zulhijah 1448 H (Iduladha)
+     * - 2027-06-06 = 1 Muharam 1449 H (Tahun Baru Islam)
+     * - 2027-08-15 = 12 Rabiulawal 1449 H (Maulid Nabi)
+     * - 2027-12-26 = 27 Rajab 1449 H (Isra Mikraj)
+     * ============================================================================
+     */
+    const HIJRI_MONTHS_SEGMENTED = [
+      // Start Gregorian Date (UTC), Hijri Year, Hijri Month Index (1-12), Hijri Month Name, Start Hijri Day
+      { start: "2027-01-01", year: 1448, month: 7, name: "Rajab", startDay: 23 },
+      { start: "2027-01-09", year: 1448, month: 8, name: "Syakban", startDay: 1 },
+      { start: "2027-02-08", year: 1448, month: 9, name: "Ramadan", startDay: 1 },
+      { start: "2027-03-10", year: 1448, month: 10, name: "Syawal", startDay: 1 },
+      { start: "2027-04-08", year: 1448, month: 11, name: "Zulkaidah", startDay: 1 },
+      { start: "2027-05-08", year: 1448, month: 12, name: "Zulhijah", startDay: 1 },
+      { start: "2027-06-06", year: 1449, month: 1, name: "Muharam", startDay: 1 },
+      { start: "2027-07-06", year: 1449, month: 2, name: "Safar", startDay: 1 },
+      { start: "2027-08-04", year: 1449, month: 3, name: "Rabiulawal", startDay: 1 },
+      { start: "2027-09-03", year: 1449, month: 4, name: "Rabiulakhir", startDay: 1 },
+      { start: "2027-10-02", year: 1449, month: 5, name: "Jumadilawal", startDay: 1 },
+      { start: "2027-11-01", year: 1449, month: 6, name: "Jumadilakhir", startDay: 1 },
+      { start: "2027-11-30", year: 1449, month: 7, name: "Rajab", startDay: 1 },
+      { start: "2027-12-30", year: 1449, month: 8, name: "Syakban", startDay: 1 }
+    ];
+
+    function parseUTCDate(dateStr) {
+      const [y, m, d] = dateStr.split("-").map(Number);
+      return Date.UTC(y, m - 1, d);
+    }
+
+    function formatDateKey(year, monthIndex, day) {
+      const m = String(monthIndex + 1).padStart(2, "0");
+      const d = String(day).padStart(2, "0");
+      return `${year}-${m}-${d}`;
+    }
+
+    function getHijriInfo(dateStr) {
+      const targetUTC = parseUTCDate(dateStr);
+      let activeSeg = HIJRI_MONTHS_SEGMENTED[0];
+
+      for (let i = 0; i < HIJRI_MONTHS_SEGMENTED.length; i++) {
+        if (targetUTC >= parseUTCDate(HIJRI_MONTHS_SEGMENTED[i].start)) {
+          activeSeg = HIJRI_MONTHS_SEGMENTED[i];
+        } else {
+          break;
+        }
+      }
+
+      const diffDays = Math.round((targetUTC - parseUTCDate(activeSeg.start)) / 86400000);
+      const hDay = activeSeg.startDay + diffDays;
+      const hMonth = activeSeg.month;
+      const hMonthName = activeSeg.name;
+      const hYear = activeSeg.year;
+
+      // Cek Hari Penting Islam & Puasa Sunnah
+      const islamicEvents = [];
+      let isSunnahFasting = false;
+
+      // 1. Awal Bulan Hijriah
+      if (hDay === 1 && hMonth === 9) {
+        islamicEvents.push({
+          type: "islamic",
+          title: "1 Ramadan 1448 H (Awal Puasa)",
+          desc: "Hari pertama menunaikan ibadah puasa wajib bulan suci Ramadan."
+        });
+      }
+
+      // 2. Nuzulul Quran (17 Ramadan)
+      if (hMonth === 9 && hDay === 17) {
+        islamicEvents.push({
+          type: "islamic",
+          title: "Nuzulul Qur'an (17 Ramadan 1448 H)",
+          desc: "Peringatan peristiwa turunnya wahyu Al-Qur'an pertama kali kepada Nabi Muhammad SAW."
+        });
+      }
+
+      // 3. 10 Malam Terakhir Ramadan / Lailatul Qadar (21 - 29 Ramadan)
+      if (hMonth === 9 && hDay >= 21 && hDay <= 29) {
+        const isOdd = hDay % 2 === 1;
+        islamicEvents.push({
+          type: "islamic",
+          title: isOdd ? `Malam Ganjil Ramadan (${hDay} Ramadan) • Lailatul Qadar` : `10 Hari Terakhir Ramadan (${hDay} Ramadan)`,
+          desc: "Sepuluh hari terakhir bulan Ramadan, dianjurkan memperbanyak iktikaf dan mencari malam Lailatul Qadar."
+        });
+      }
+
+      // 4. Puasa Arafah (9 Zulhijah)
+      if (hMonth === 12 && hDay === 9) {
+        isSunnahFasting = true;
+        islamicEvents.push({
+          type: "sunnah",
+          title: "Puasa Sunnah Arafah (9 Zulhijah 1448 H)",
+          desc: "Puasa sunnah yang sangat dianjurkan bagi umat Islam yang tidak sedang berhaji, menghapus dosa setahun lalu dan setahun akan datang."
+        });
+      }
+
+      // 5. Hari Tasyrik (11, 12, 13 Zulhijah)
+      if (hMonth === 12 && (hDay === 11 || hDay === 12 || hDay === 13)) {
+        islamicEvents.push({
+          type: "islamic",
+          title: `Hari Tasyrik (${hDay} Zulhijah 1448 H)`,
+          desc: "Hari-hari makan dan minum setelah Iduladha; diharamkan berpuasa pada tanggal 11, 12, dan 13 Zulhijah."
+        });
+      }
+
+      // 6. Puasa Tasua & Asyura (9 & 10 Muharam)
+      if (hMonth === 1 && hDay === 9) {
+        isSunnahFasting = true;
+        islamicEvents.push({
+          type: "sunnah",
+          title: "Puasa Sunnah Tasu'a (9 Muharam 1449 H)",
+          desc: "Puasa sunnah sehari sebelum Asyura sebagai pembeda dan pelengkap puasa Asyura."
+        });
+      }
+      if (hMonth === 1 && hDay === 10) {
+        isSunnahFasting = true;
+        islamicEvents.push({
+          type: "sunnah",
+          title: "Puasa Sunnah Asyura (10 Muharam 1449 H)",
+          desc: "Puasa sunnah di bulan Muharam yang keutamaannya menghapus dosa setahun yang lalu."
+        });
+      }
+
+      // 7. Puasa Sunnah Ayyamul Bidh (13, 14, 15 setiap bulan Hijriah, KECUALI 13 Zulhijah karena Hari Tasyrik)
+      if ([13, 14, 15].includes(hDay) && !(hMonth === 12 && hDay === 13)) {
+        isSunnahFasting = true;
+        islamicEvents.push({
+          type: "sunnah",
+          title: `Puasa Sunnah Ayyamul Bidh (${hDay} ${hMonthName})`,
+          desc: "Puasa sunnah pertengahan bulan Hijriah (hari-hari putih saat bulan purnama)."
+        });
+      }
+
+      return {
+        day: hDay,
+        month: hMonth,
+        monthName: hMonthName,
+        year: hYear,
+        fullString: `${hDay} ${hMonthName} ${hYear} H`,
+        isSunnahFasting,
+        islamicEvents
+      };
+    }
+
+    /**
+     * ============================================================================
+     * STATE APLIKASI & STORAGE
+     * ============================================================================
+     */
+    const state = {
+      currentMonth: 0, // 0 = Januari 2027
+      selectedDate: "2027-01-01",
+      viewMode: "monthly", // "monthly" | "yearly"
+      filters: {
+        national: true,
+        cuti: true,
+        hijri: true,
+        notes: true
+      },
+      notes: JSON.parse(localStorage.getItem("kalender_2027_notes") || "{}")
+    };
+
+    function saveNotesToStorage() {
+      localStorage.setItem("kalender_2027_notes", JSON.stringify(state.notes));
+    }
+
+    function showToast(message, isSuccess = true) {
+      const toast = document.getElementById("toast");
+      const toastMsg = document.getElementById("toastMsg");
+      const toastIcon = document.getElementById("toastIcon");
+
+      toastMsg.textContent = message;
+      toastIcon.textContent = isSuccess ? "✓" : "ℹ";
+      toastIcon.className = isSuccess ? "text-emerald-400 font-bold" : "text-amber-400 font-bold";
+
+      toast.classList.remove("translate-y-20", "opacity-0");
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        toast.classList.add("translate-y-20", "opacity-0");
+      }, 2600);
+    }
+
+    /**
+     * ============================================================================
+     * RENDERING FUNCTIONS
+     * ============================================================================
+     */
+
+    function getMonthHijriRangeText(monthIndex) {
+      const firstDayKey = formatDateKey(2027, monthIndex, 1);
+      const lastDayNum = new Date(2027, monthIndex + 1, 0).getDate();
+      const lastDayKey = formatDateKey(2027, monthIndex, lastDayNum);
+
+      const hStart = getHijriInfo(firstDayKey);
+      const hEnd = getHijriInfo(lastDayKey);
+
+      if (hStart.year === hEnd.year) {
+        if (hStart.monthName === hEnd.monthName) {
+          return `${hStart.monthName} ${hStart.year} H`;
+        }
+        return `${hStart.monthName} – ${hEnd.monthName} ${hStart.year} H`;
+      }
+      return `${hStart.monthName} ${hStart.year} H – ${hEnd.monthName} ${hEnd.year} H`;
+    }
+
+    function renderCalendar() {
+      const year = 2027;
+      const month = state.currentMonth;
+      const firstDayOfWeek = new Date(year, month, 1).getDay(); // 0 (Min) - 6 (Sab)
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+      // Update Header
+      document.getElementById("currentMonthTitle").textContent = `${MONTH_NAMES[month]} 2027`;
+      document.getElementById("currentHijriRange").textContent = getMonthHijriRangeText(month);
+      document.getElementById("monthSelector").value = String(month);
+
+      const grid = document.getElementById("calendarGrid");
+      grid.innerHTML = "";
+
+      let holidayCount = 0;
+      const monthEvents = [];
+
+      // Leading empty cells
+      for (let i = 0; i < firstDayOfWeek; i++) {
+        const emptyCell = document.createElement("div");
+        emptyCell.className = "min-h-[74px] sm:min-h-[96px] rounded-2xl bg-slate-100/40 dark:bg-slate-800/20 border border-transparent";
+        grid.appendChild(emptyCell);
+      }
+
+      // Day cells
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dateStr = formatDateKey(year, month, day);
+        const dayOfWeek = new Date(year, month, day).getDay();
+        const isSunday = dayOfWeek === 0;
+        const isFriday = dayOfWeek === 5;
+        const isSelected = state.selectedDate === dateStr;
+
+        const natHoliday = state.filters.national ? NATIONAL_HOLIDAYS[dateStr] : null;
+        const cutiHoliday = state.filters.cuti ? CUTI_BERSAMA[dateStr] : null;
+        const hijri = getHijriInfo(dateStr);
+        const userNote = state.filters.notes ? state.notes[dateStr] : null;
+
+        if (NATIONAL_HOLIDAYS[dateStr] || CUTI_BERSAMA[dateStr]) {
+          holidayCount++;
+        }
+
+        // Collect events for the bottom monthly summary
+        if (NATIONAL_HOLIDAYS[dateStr]) {
+          monthEvents.push({ dateStr, day, type: "national", title: NATIONAL_HOLIDAYS[dateStr].title });
+        }
+        if (CUTI_BERSAMA[dateStr]) {
+          monthEvents.push({ dateStr, day, type: "cuti", title: CUTI_BERSAMA[dateStr].title });
+        }
+        if (hijri.islamicEvents.length > 0) {
+          hijri.islamicEvents.forEach(ev => {
+            if (ev.type === "islamic") {
+              monthEvents.push({ dateStr, day, type: "islamic", title: ev.title });
+            }
+          });
+        }
+
+        // Base Cell Styling
+        let cellBg = "bg-white/90 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700/70";
+        let numColor = "text-slate-800 dark:text-slate-100";
+
+        if (natHoliday) {
+          cellBg = "bg-rose-50/90 dark:bg-rose-950/45 border-rose-200 dark:border-rose-800/70";
+          numColor = "text-rose-600 dark:text-rose-400";
+        } else if (cutiHoliday) {
+          cellBg = "bg-amber-50/90 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/70";
+          numColor = "text-amber-700 dark:text-amber-400";
+        } else if (isSunday) {
+          numColor = "text-rose-600 dark:text-rose-400";
+        } else if (isFriday) {
+          numColor = "text-emerald-700 dark:text-emerald-400";
+        }
+
+        if (isSelected) {
+          cellBg += " ring-2 ring-emerald-500 dark:ring-emerald-400 shadow-md shadow-emerald-500/15";
+        }
+
+        const cell = document.createElement("button");
+        cell.type = "button";
+        cell.className = `calendar-cell relative min-h-[76px] sm:min-h-[98px] p-2 sm:p-2.5 rounded-2xl border text-left flex flex-col justify-between focus:outline-none ${cellBg}`;
+        cell.onclick = () => selectDate(dateStr);
+
+        // Top Row: Gregorian Day + Hijri Day
+        let hijriTopHtml = "";
+        if (state.filters.hijri) {
+          const isFirstHijri = hijri.day === 1;
+          hijriTopHtml = `
+            <div class="flex flex-col items-end leading-tight">
+              <span class="text-[10px] sm:text-xs font-semibold ${isFirstHijri ? "px-1.5 py-0.5 rounded-md bg-emerald-600 text-white" : "text-slate-400 dark:text-slate-400"}">
+                ${isFirstHijri ? `1 ${hijri.monthName.slice(0, 4)}` : hijri.day}
+              </span>
+              ${hijri.isSunnahFasting ? `<span class="text-[10px] mt-0.5" title="Puasa Sunnah">🌙</span>` : ""}
+            </div>
+          `;
+        }
+
+        // Bottom Badges / Dots
+        let badgesHtml = `<div class="w-full space-y-1 mt-1 overflow-hidden">`;
+        if (natHoliday) {
+          badgesHtml += `
+            <div class="hidden sm:block truncate text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-300">
+              ${natHoliday.title}
+            </div>
+            <div class="sm:hidden w-2 h-2 rounded-full bg-rose-500"></div>
+          `;
+        } else if (cutiHoliday) {
+          badgesHtml += `
+            <div class="hidden sm:block truncate text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300">
+              ${cutiHoliday.title}
+            </div>
+            <div class="sm:hidden w-2 h-2 rounded-full bg-amber-500"></div>
+          `;
+        } else if (state.filters.hijri && hijri.islamicEvents.some(e => e.type === "islamic")) {
+          const islEv = hijri.islamicEvents.find(e => e.type === "islamic");
+          badgesHtml += `
+            <div class="hidden sm:block truncate text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+              ${islEv.title}
+            </div>
+            <div class="sm:hidden w-2 h-2 rounded-full bg-emerald-500"></div>
+          `;
+        }
+
+        if (userNote) {
+          badgesHtml += `
+            <div class="flex items-center gap-1 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 truncate">
+              <span class="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0"></span>
+              <span class="hidden sm:inline truncate">${escapeHtml(userNote)}</span>
+            </div>
+          `;
+        }
+        badgesHtml += `</div>`;
+
+        cell.innerHTML = `
+          <div class="w-full flex items-start justify-between">
+            <span class="text-base sm:text-xl font-extrabold leading-none ${numColor}">${day}</span>
+            ${hijriTopHtml}
+          </div>
+          ${badgesHtml}
+        `;
+
+        grid.appendChild(cell);
+      }
+
+      // Update Holiday Count Badge
+      const badgeEl = document.getElementById("monthHolidayBadge");
+      badgeEl.textContent = holidayCount > 0 ? `${holidayCount} Hari Libur/Cuti` : "Tidak Ada Libur Nasional";
+      badgeEl.className = holidayCount > 0
+        ? "px-2.5 py-0.5 text-xs font-bold rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
+        : "px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400";
+
+      // Render Monthly Events List below calendar
+      renderMonthEventsList(monthEvents);
+    }
+
+    function renderMonthEventsList(events) {
+      const container = document.getElementById("monthEventsList");
+      if (events.length === 0) {
+        container.innerHTML = `
+          <div class="col-span-full text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 rounded-2xl p-3.5">
+            Tidak ada hari libur nasional atau cuti bersama pada bulan ${MONTH_NAMES[state.currentMonth]} 2027.
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = events.map(ev => {
+        let dotColor = "bg-rose-500";
+        let bgClass = "bg-rose-50/70 dark:bg-rose-950/30 border-rose-200/70 dark:border-rose-800/50";
+        let tagText = "Libur Nasional";
+
+        if (ev.type === "cuti") {
+          dotColor = "bg-amber-500";
+          bgClass = "bg-amber-50/70 dark:bg-amber-950/30 border-amber-200/70 dark:border-amber-800/50";
+          tagText = "Cuti Bersama";
+        } else if (ev.type === "islamic") {
+          dotColor = "bg-emerald-500";
+          bgClass = "bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200/70 dark:border-emerald-800/50";
+          tagText = "Hari Penting Islam";
+        }
+
+        return `
+          <button onclick="selectDate('${ev.dateStr}')" class="flex items-start gap-3 p-3 rounded-2xl border text-left transition-all hover:scale-[1.01] ${bgClass}">
+            <div class="w-8 h-8 rounded-xl bg-white dark:bg-slate-900 shadow-xs flex flex-col items-center justify-center shrink-0 font-extrabold text-xs text-slate-800 dark:text-slate-100">
+              ${ev.day}
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full ${dotColor}"></span>
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">${tagText}</span>
+              </div>
+              <div class="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 truncate mt-0.5">
+                ${ev.title}
+              </div>
+            </div>
+          </button>
+        `;
+      }).join("");
+    }
+
+    function selectDate(dateStr) {
+      state.selectedDate = dateStr;
+      const [y, m, d] = dateStr.split("-").map(Number);
+
+      if (state.currentMonth !== m - 1) {
+        state.currentMonth = m - 1;
+      }
+
+      if (state.viewMode === "yearly") {
+        switchView("monthly");
+      } else {
+        renderCalendar();
+      }
+
+      renderDetailPanel(dateStr);
+    }
+
+    function renderDetailPanel(dateStr) {
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const dateObj = new Date(y, m - 1, d);
+      const dayName = DAY_NAMES[dateObj.getDay()];
+      const isSunday = dateObj.getDay() === 0;
+
+      const hijri = getHijriInfo(dateStr);
+      const natHoliday = NATIONAL_HOLIDAYS[dateStr];
+      const cutiHoliday = CUTI_BERSAMA[dateStr];
+
+      document.getElementById("detailDateBig").textContent = d;
+      document.getElementById("detailGregorianFull").textContent = `${dayName}, ${d} ${MONTH_NAMES[m - 1]} ${y}`;
+      document.getElementById("detailHijriFull").textContent = `${hijri.fullString}`;
+
+      // Status Badge
+      const statusBadge = document.getElementById("detailDayStatusBadge");
+      if (natHoliday) {
+        statusBadge.textContent = "Libur Nasional";
+        statusBadge.className = "px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300";
+      } else if (cutiHoliday) {
+        statusBadge.textContent = "Cuti Bersama";
+        statusBadge.className = "px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300";
+      } else if (isSunday || dateObj.getDay() === 6) {
+        statusBadge.textContent = "Akhir Pekan";
+        statusBadge.className = "px-2.5 py-1 rounded-full text-xs font-bold bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
+      } else {
+        statusBadge.textContent = "Hari Kerja";
+        statusBadge.className = "px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100/80 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300";
+      }
+
+      // Events Container
+      const eventsContainer = document.getElementById("detailEventsContainer");
+      const cards = [];
+
+      if (natHoliday) {
+        cards.push(`
+          <div class="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800/70">
+            <div class="text-xs font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wider mb-0.5">🇮🇩 Hari Libur Nasional</div>
+            <div class="text-sm font-extrabold text-slate-900 dark:text-white">${natHoliday.title}</div>
+            <p class="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">${natHoliday.desc}</p>
+          </div>
+        `);
+      }
+
+      if (cutiHoliday) {
+        cards.push(`
+          <div class="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/45 border border-amber-200 dark:border-amber-800/70">
+            <div class="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider mb-0.5">🗓️ Cuti Bersama SKB 3 Menteri</div>
+            <div class="text-sm font-extrabold text-slate-900 dark:text-white">${cutiHoliday.title}</div>
+            <p class="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">${cutiHoliday.desc}</p>
+          </div>
+        `);
+      }
+
+      hijri.islamicEvents.forEach(ev => {
+        const isSunnah = ev.type === "sunnah";
+        cards.push(`
+          <div class="p-3.5 rounded-2xl bg-emerald-50/90 dark:bg-emerald-950/45 border border-emerald-200 dark:border-emerald-800/70">
+            <div class="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider mb-0.5">
+              ${isSunnah ? "🌙 Ibadah & Puasa Sunnah" : "🕌 Momentum Hijriah"}
+            </div>
+            <div class="text-sm font-extrabold text-slate-900 dark:text-white">${ev.title}</div>
+            <p class="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">${ev.desc}</p>
+          </div>
+        `);
+      });
+
+      if (cards.length === 0) {
+        cards.push(`
+          <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/60 text-xs text-slate-500 dark:text-slate-400">
+            Tidak ada hari libur nasional atau peringatan khusus pada tanggal ini. Anda dapat menambahkan catatan pribadi di bawah.
+          </div>
+        `);
+      }
+
+      eventsContainer.innerHTML = cards.join("");
+
+      // Populate Note Input
+      const existingNote = state.notes[dateStr] || "";
+      document.getElementById("noteInput").value = existingNote;
+      const deleteBtn = document.getElementById("deleteNoteBtn");
+      if (existingNote) {
+        deleteBtn.classList.remove("hidden");
+      } else {
+        deleteBtn.classList.add("hidden");
+      }
+    }
+
+    function renderLongWeekends() {
+      const container = document.getElementById("longWeekendList");
+      container.innerHTML = LONG_WEEKENDS.map(lw => `
+        <button onclick="selectDate('${lw.dateStr}')" class="w-full text-left p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/60 hover:bg-emerald-50/80 dark:hover:bg-emerald-950/40 border border-slate-200/70 dark:border-slate-700/70 transition-all group">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-800 dark:text-slate-100 group-hover:text-emerald-700 dark:group-hover:text-emerald-300">
+              ${lw.title}
+            </span>
+            <span class="px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-300 shrink-0">
+              ${lw.days} Hari
+            </span>
+          </div>
+          <div class="text-xs font-bold text-amber-700 dark:text-amber-400 mt-1">${lw.range}</div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">${lw.detail}</p>
+        </button>
+      `).join("");
+    }
+
+    function renderYearlyView() {
+      const container = document.getElementById("yearlyGrid");
+      container.innerHTML = "";
+
+      for (let m = 0; m < 12; m++) {
+        const firstDay = new Date(2027, m, 1).getDay();
+        const daysInMonth = new Date(2027, m + 1, 0).getDate();
+
+        let monthHolidays = 0;
+        let daysHtml = "";
+
+        for (let i = 0; i < firstDay; i++) {
+          daysHtml += `<div></div>`;
+        }
+
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dateStr = formatDateKey(2027, m, d);
+          const dow = new Date(2027, m, d).getDay();
+          const isNat = Boolean(NATIONAL_HOLIDAYS[dateStr]);
+          const isCuti = Boolean(CUTI_BERSAMA[dateStr]);
+          const hijri = getHijriInfo(dateStr);
+          const isIslamic = hijri.islamicEvents.some(e => e.type === "islamic");
+
+          if (isNat || isCuti) monthHolidays++;
+
+          let cls = "text-slate-700 dark:text-slate-300";
+          if (isNat) {
+            cls = "bg-rose-500 text-white font-bold rounded-full";
+          } else if (isCuti) {
+            cls = "bg-amber-500 text-white font-bold rounded-full";
+          } else if (isIslamic) {
+            cls = "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-bold rounded-full";
+          } else if (dow === 0) {
+            cls = "text-rose-500 font-semibold";
+          }
+
+          daysHtml += `<div class="w-6 h-6 mx-auto flex items-center justify-center text-[11px] ${cls}">${d}</div>`;
+        }
+
+        const card = document.createElement("div");
+        card.className = "p-4 rounded-2xl bg-white/90 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 hover:border-emerald-400 dark:hover:border-emerald-500 transition-all cursor-pointer shadow-xs hover:shadow-md";
+        card.onclick = () => {
+          state.currentMonth = m;
+          state.selectedDate = formatDateKey(2027, m, 1);
+          switchView("monthly");
+          renderDetailPanel(state.selectedDate);
+        };
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between mb-2">
+            <div>
+              <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">${MONTH_NAMES[m]}</h3>
+              <p class="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">${getMonthHijriRangeText(m)}</p>
+            </div>
+            ${monthHolidays > 0 ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">${monthHolidays} Libur</span>` : ""}
+          </div>
+          <div class="grid grid-cols-7 text-center text-[10px] font-bold text-slate-400 mb-1">
+            <span class="text-rose-400">M</span><span>S</span><span>S</span><span>R</span><span>K</span><span>J</span><span>S</span>
+          </div>
+          <div class="grid grid-cols-7 gap-y-0.5 text-center">
+            ${daysHtml}
+          </div>
+        `;
+
+        container.appendChild(card);
+      }
+    }
+
+    function switchView(mode) {
+      state.viewMode = mode;
+      const monthlyEl = document.getElementById("monthlyLayout");
+      const yearlyEl = document.getElementById("yearlyLayout");
+      const btnM = document.getElementById("btnViewMonthly");
+      const btnY = document.getElementById("btnViewYearly");
+
+      if (mode === "monthly") {
+        monthlyEl.classList.remove("hidden");
+        yearlyEl.classList.add("hidden");
+        btnM.className = "px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-xl transition-all bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-sm";
+        btnY.className = "px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-xl transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white";
+        renderCalendar();
+      } else {
+        monthlyEl.classList.add("hidden");
+        yearlyEl.classList.remove("hidden");
+        btnY.className = "px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-xl transition-all bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-sm";
+        btnM.className = "px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-xl transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white";
+        renderYearlyView();
+      }
+    }
+
+    /**
+     * ============================================================================
+     * PENCARIAN CEPAT
+     * ============================================================================
+     */
+    function buildSearchIndex() {
+      const items = [];
+
+      Object.entries(NATIONAL_HOLIDAYS).forEach(([dateStr, info]) => {
+        items.push({ dateStr, title: info.title, category: "Libur Nasional", color: "rose" });
+      });
+
+      Object.entries(CUTI_BERSAMA).forEach(([dateStr, info]) => {
+        items.push({ dateStr, title: info.title, category: "Cuti Bersama", color: "amber" });
+      });
+
+      LONG_WEEKENDS.forEach(lw => {
+        items.push({ dateStr: lw.dateStr, title: `${lw.title} (${lw.days} Hari)`, category: "Long Weekend", color: "emerald" });
+      });
+
+      // Scan all 365 days in 2027 for key Islamic dates (1 Ramadan, Nuzulul Quran, Arafah, Asyura)
+      for (let m = 0; m < 12; m++) {
+        const days = new Date(2027, m + 1, 0).getDate();
+        for (let d = 1; d <= days; d++) {
+          const dateStr = formatDateKey(2027, m, d);
+          const hijri = getHijriInfo(dateStr);
+          hijri.islamicEvents.forEach(ev => {
+            if (!ev.title.includes("Ayyamul Bidh") && !ev.title.includes("10 Hari Terakhir")) {
+              items.push({ dateStr, title: ev.title, category: "Hijriah / Sunnah", color: "emerald" });
+            }
+          });
+        }
+      }
+
+      return items;
+    }
+
+    const SEARCH_INDEX = buildSearchIndex();
+
+    function handleSearch(query) {
+      const q = query.trim().toLowerCase();
+      const box = document.getElementById("searchResultsBox");
+      const list = document.getElementById("searchResultsList");
+      const clearBtn = document.getElementById("clearSearchBtn");
+
+      if (!q) {
+        box.classList.add("hidden");
+        clearBtn.classList.add("hidden");
+        return;
+      }
+
+      clearBtn.classList.remove("hidden");
+      box.classList.remove("hidden");
+
+      const matches = SEARCH_INDEX.filter(item => {
+        const [y, m, d] = item.dateStr.split("-").map(Number);
+        const readableDate = `${d} ${MONTH_NAMES[m - 1]} ${y}`.toLowerCase();
+        return (
+          item.title.toLowerCase().includes(q) ||
+          item.category.toLowerCase().includes(q) ||
+          readableDate.includes(q)
+        );
+      });
+
+      document.getElementById("searchCountLabel").textContent = `Ditemukan ${matches.length} hasil untuk "${query}"`;
+
+      if (matches.length === 0) {
+        list.innerHTML = `<div class="col-span-full text-xs text-slate-500 py-2">Tidak ada jadwal yang cocok dengan kata kunci tersebut.</div>`;
+        return;
+      }
+
+      list.innerHTML = matches.map(item => {
+        const [y, m, d] = item.dateStr.split("-").map(Number);
+        const badgeColorClass =
+          item.color === "rose"
+            ? "text-rose-600 dark:text-rose-400"
+            : item.color === "amber"
+            ? "text-amber-600 dark:text-amber-400"
+            : "text-emerald-600 dark:text-emerald-400";
+        return `
+          <button onclick="selectDate('${item.dateStr}'); document.getElementById('searchResultsBox').classList.add('hidden');" class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/90 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 border border-slate-200/70 dark:border-slate-700 text-left transition-colors">
+            <div class="flex items-center justify-between text-[10px] font-bold text-slate-400">
+              <span>${d} ${MONTH_NAMES[m - 1]} 2027</span>
+              <span class="${badgeColorClass}">${item.category}</span>
+            </div>
+            <div class="text-xs font-bold text-slate-800 dark:text-slate-100 truncate mt-0.5">${item.title}</div>
+          </button>
+        `;
+      }).join("");
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[m]));
+    }
+
+    /**
+     * ============================================================================
+     * EVENT LISTENERS & INITIALIZATION
+     * ============================================================================
+     */
+    document.addEventListener("DOMContentLoaded", () => {
+      // Theme Initialization
+      const savedTheme = localStorage.getItem("kalender_2027_theme");
+      if (savedTheme === "dark" || (!savedTheme && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+        document.documentElement.classList.add("dark");
+      }
+
+      document.getElementById("themeToggle").addEventListener("click", () => {
+        const html = document.documentElement;
+        html.classList.toggle("dark");
+        localStorage.setItem("kalender_2027_theme", html.classList.contains("dark") ? "dark" : "light");
+      });
+
+      // Month Navigation
+      document.getElementById("prevMonthBtn").addEventListener("click", () => {
+        state.currentMonth = (state.currentMonth + 11) % 12;
+        state.selectedDate = formatDateKey(2027, state.currentMonth, 1);
+        renderCalendar();
+        renderDetailPanel(state.selectedDate);
+      });
+
+      document.getElementById("nextMonthBtn").addEventListener("click", () => {
+        state.currentMonth = (state.currentMonth + 1) % 12;
+        state.selectedDate = formatDateKey(2027, state.currentMonth, 1);
+        renderCalendar();
+        renderDetailPanel(state.selectedDate);
+      });
+
+      document.getElementById("monthSelector").addEventListener("change", (e) => {
+        state.currentMonth = Number(e.target.value);
+        state.selectedDate = formatDateKey(2027, state.currentMonth, 1);
+        renderCalendar();
+        renderDetailPanel(state.selectedDate);
+      });
+
+      // View Switcher
+      document.getElementById("btnViewMonthly").addEventListener("click", () => switchView("monthly"));
+      document.getElementById("btnViewYearly").addEventListener("click", () => switchView("yearly"));
+
+      // Filter Chips
+      document.querySelectorAll(".filter-chip").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const key = btn.dataset.filter;
+          state.filters[key] = !state.filters[key];
+          btn.classList.toggle("opacity-40", !state.filters[key]);
+          renderCalendar();
+        });
+      });
+
+      // Personal Notes Save / Delete
+      document.getElementById("saveNoteBtn").addEventListener("click", () => {
+        const text = document.getElementById("noteInput").value.trim();
+        if (!text) {
+          delete state.notes[state.selectedDate];
+          saveNotesToStorage();
+          renderCalendar();
+          renderDetailPanel(state.selectedDate);
+          showToast("Catatan dikosongkan", false);
+          return;
+        }
+        state.notes[state.selectedDate] = text;
+        saveNotesToStorage();
+        renderCalendar();
+        renderDetailPanel(state.selectedDate);
+        showToast("Catatan pribadi tersimpan!");
+      });
+
+      document.getElementById("deleteNoteBtn").addEventListener("click", () => {
+        delete state.notes[state.selectedDate];
+        saveNotesToStorage();
+        renderCalendar();
+        renderDetailPanel(state.selectedDate);
+        showToast("Catatan berhasil dihapus", false);
+      });
+
+      // Search Input
+      const searchInput = document.getElementById("searchInput");
+      searchInput.addEventListener("input", (e) => handleSearch(e.target.value));
+      document.getElementById("clearSearchBtn").addEventListener("click", () => {
+        searchInput.value = "";
+        handleSearch("");
+      });
+      document.getElementById("closeSearchResults").addEventListener("click", () => {
+        document.getElementById("searchResultsBox").classList.add("hidden");
+      });
+
+      // Initial Render
+      renderCalendar();
+      renderDetailPanel(state.selectedDate);
+      renderLongWeekends();
+
+      // Custom Logo Upload & LocalStorage Persistence
+      const savedLogo = localStorage.getItem("kalender_2027_custom_logo");
+      const brandLogoImg = document.getElementById("brandLogoImg");
+      const brandLogoFallback = document.getElementById("brandLogoFallback");
+
+      if (savedLogo) {
+        brandLogoImg.src = savedLogo;
+        brandLogoImg.style.display = "block";
+        brandLogoFallback.classList.add("hidden");
+      }
+
+      document.getElementById("logoUploadInput").addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const dataUrl = ev.target.result;
+          brandLogoImg.src = dataUrl;
+          brandLogoImg.style.display = "block";
+          brandLogoFallback.classList.add("hidden");
+          try {
+            localStorage.setItem("kalender_2027_custom_logo", dataUrl);
+          } catch (err) {
+            // Ignore quota error for very large images
+          }
+          showToast("Logo BPBJ berhasil diperbarui!");
+        };
+        reader.readAsDataURL(file);
+      });
+
+      // Modal APK & Export Handler
+      const apkModal = document.getElementById("apkModal");
+      document.getElementById("openApkModalBtn").addEventListener("click", () => {
+        apkModal.classList.remove("hidden");
+        apkModal.classList.add("flex");
+      });
+      document.getElementById("closeApkModalBtn").addEventListener("click", () => {
+        apkModal.classList.add("hidden");
+        apkModal.classList.remove("flex");
+      });
+      apkModal.addEventListener("click", (e) => {
+        if (e.target === apkModal) {
+          apkModal.classList.add("hidden");
+          apkModal.classList.remove("flex");
+        }
+      });
+
+      // Copy Capacitor Commands
+      document.getElementById("copyCapacitorCmdBtn").addEventListener("click", () => {
+        const text = document.getElementById("capacitorCmdBlock").textContent;
+        const tempInput = document.createElement("textarea");
+        tempInput.value = text;
+        document.body.appendChild(tempInput);
+        tempInput.select();
+        document.execCommand("copy");
+        document.body.removeChild(tempInput);
+        showToast("Perintah Capacitor disalin!");
+      });
+
+      // Download Standalone HTML file
+      document.getElementById("downloadHtmlBtn").addEventListener("click", () => {
+        const htmlContent = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+        const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "kalender_indonesia_2027.html";
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast("File HTML siap build APK berhasil diunduh!");
+      });
+    });
+  </script>
+
+
+      <script>
+        (function() {
+          // The root element's background fills the whole page. As in CSS,
+          // the body's background is used when the root element has none.
+          function getPageBackgroundColor() {
+            var docStyle = window.getComputedStyle(document.documentElement);
+            var color = docStyle.backgroundColor;
+            if ((color === 'rgba(0, 0, 0, 0)' || color === 'transparent') &&
+                docStyle.backgroundImage === 'none' && document.body) {
+              color = window.getComputedStyle(document.body).backgroundColor;
+            }
+            return color || '';
+          }
+
+          var lastReportedColor = '';
+          function reportBackgroundColor() {
+            try {
+              var color = getPageBackgroundColor();
+              if (color === lastReportedColor) return;
+              lastReportedColor = color;
+              window.parent.postMessage({
+                type: 'ATARI_CODE_EMBED_BACKGROUND_COLOR',
+                backgroundColor: color
+              }, '*');
+            } catch (e) {}
+          }
+
+          // The page background usually changes through an attribute on html
+          // or body (for example a theme class), a style sheet in head, or the
+          // system color scheme.
+          if (typeof MutationObserver !== 'undefined') {
+            var observer = new MutationObserver(reportBackgroundColor);
+            observer.observe(document.documentElement, {attributes: true});
+            if (document.body) {
+              observer.observe(document.body, {attributes: true});
+            }
+            if (document.head) {
+              observer.observe(document.head, {
+                attributes: true,
+                childList: true,
+                subtree: true,
+                characterData: true
+              });
+            }
+          }
+          var colorSchemeQuery =
+              window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+          if (colorSchemeQuery && colorSchemeQuery.addEventListener) {
+            colorSchemeQuery.addEventListener('change', reportBackgroundColor);
+          }
+          window.addEventListener('load', reportBackgroundColor);
+          window.addEventListener('transitionend', reportBackgroundColor);
+          window.addEventListener('animationend', reportBackgroundColor);
+          reportBackgroundColor();
+        })();
+      </script>
+    </body></html>
